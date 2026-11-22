@@ -1,0 +1,19 @@
+{
+  "name": "stockbit-controller",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @stockbit-controller/shared build && concurrently -n shared,server,web -c cyan,green,blue \"pnpm --filter @stockbit-controller/shared dev\" \"pnpm --filter @stockbit-controller/server dev\" \"pnpm --filter @stockbit-controller/web dev\"",
+    "build": "pnpm --filter @stockbit-controller/shared build && pnpm --filter @stockbit-controller/server build && pnpm --filter @stockbit-controller/web build",
+    "start": "NODE_ENV=production node apps/server/dist/index.js",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "concurrently": "^9.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
