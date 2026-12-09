@@ -1,18 +1,40 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Send, ShieldAlert, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
+import { cn } from '../lib/cn';
+import { formatIdr, formatNumber } from '../lib/format';
 import { useControllerStore } from '../stores/useControllerStore';
+import { Badge } from './ui/Badge';
+import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 
+/** Multi-account order preview confirmation dialog with GPU TTL bar and post-fill Auto-TP/SL disclosure. */
 export function OrderPreviewModal() {
   const preview = useControllerStore((s) => s.activePreview);
+  const pendingAutoAttachTpSl = useControllerStore(
+    (s) => s.pendingAutoAttachTpSl,
+  );
   const setActivePreview = useControllerStore((s) => s.setActivePreview);
   const executePreview = useControllerStore((s) => s.executePreview);
   const busyIds = useControllerStore((s) => s.busyIds);
 
   const [secondsLeft, setSecondsLeft] = useState(30);
+  const [initialTtlSec, setInitialTtlSec] = useState(30);
   const executing = Boolean(busyIds['execute-order']);
 
   useEffect(() => {
     if (!preview) return;
+    const total = Math.max(
+      1,
+      Math.ceil((new Date(preview.expiresAt).getTime() - Date.now()) / 1000),
+    );
+    setInitialTtlSec(total);
+
     const update = () => {
       const rem = Math.max(
         0,
@@ -29,134 +51,163 @@ export function OrderPreviewModal() {
 
   const isLive = preview.tradingMode === 'LIVE';
   const expired = secondsLeft <= 0;
+  const ttlRatio = Math.max(0, Math.min(1, secondsLeft / initialTtlSec));
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-      <div
-        className={`w-full max-w-3xl rounded-lg border bg-[#11151c] p-5 space-y-4 max-h-[92vh] overflow-y-auto ${
-          isLive ? 'border-rose-500/50' : 'border-amber-500/40'
-        }`}
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span
-                className={`rounded px-2 py-0.5 text-[11px] font-mono font-bold ${
-                  preview.side === 'BUY'
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : 'bg-rose-500/20 text-rose-300'
-                }`}
-              >
-                {preview.side} {preview.symbol}
-              </span>
-              <span className="font-mono text-sm font-semibold text-zinc-100">
-                @ Rp {preview.price.toLocaleString('id-ID')}
-              </span>
-              <span
-                className={`rounded border px-2 py-0.5 text-[10px] font-mono font-semibold ${
-                  isLive
-                    ? 'border-rose-500/50 bg-rose-500/15 text-rose-300'
-                    : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                }`}
-              >
-                {isLive ? 'LIVE REAL MONEY' : 'DRY-RUN SIMULATION'}
-              </span>
-            </div>
-            <div className="text-[11px] font-mono text-zinc-400 mt-1">
-              Preview TTL: {expired ? 'EXPIRED' : `${secondsLeft}s remaining`}
-            </div>
-          </div>
-
-          <button
-            onClick={() => setActivePreview(null)}
-            className="text-zinc-400 hover:text-zinc-200 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <Dialog
+      open={Boolean(preview)}
+      onClose={() => setActivePreview(null)}
+      maxWidth="3xl"
+      tone={isLive ? 'danger' : 'warn'}
+      title={
+        <div className="flex items-center gap-2 flex-wrap">
+          <Badge tone={preview.side === 'BUY' ? 'buy' : 'sell'}>
+            {preview.side} {preview.symbol}
+          </Badge>
+          <span className="font-mono font-bold text-ink">
+            @ {formatIdr(preview.price)}
+          </span>
+          <Badge tone={isLive ? 'live' : 'warn'}>
+            {isLive ? 'LIVE REAL MONEY' : 'DRY-RUN SIMULATION'}
+          </Badge>
+        </div>
+      }
+      subtitle={
+        <span className="font-mono tabular-nums">
+          Preview TTL:{' '}
+          <strong className={expired ? 'text-sell' : 'text-ink-secondary'}>
+            {expired ? 'EXPIRED — re-preview to refresh' : `${secondsLeft}s remaining`}
+          </strong>
+        </span>
+      }
+    >
+      <div className="space-y-4">
+        {/* GPU-Accelerated TTL Progress Rail */}
+        <div className="neo-well h-1.5 w-full rounded-full overflow-hidden">
+          <div
+            className={cn(
+              'h-full w-full origin-left transition-transform duration-500 ease-linear',
+              secondsLeft <= 5
+                ? 'bg-sell'
+                : secondsLeft <= 12
+                  ? 'bg-warn'
+                  : 'bg-buy-solid',
+            )}
+            style={{ transform: `scaleX(${ttlRatio})` }}
+          />
         </div>
 
-        {/* Warnings */}
+        {/* Session & Blocking Alerts */}
         {preview.idxSessionWarning && (
-          <div className="flex items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+          <div className="flex items-center gap-2 rounded-xl border border-warn/35 bg-warn/10 px-3.5 py-2.5 text-xs text-warn">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{preview.idxSessionWarning}</span>
           </div>
         )}
 
         {preview.blockingReason && (
-          <div className="flex items-center gap-2 rounded border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
-            <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400" />
+          <div className="flex items-center gap-2 rounded-xl border border-sell/40 bg-sell/12 px-3.5 py-2.5 text-xs text-sell">
+            <ShieldAlert className="h-4 w-4 shrink-0" />
             <span>{preview.blockingReason}</span>
           </div>
         )}
 
+        {/* Explicit Post-Fill Auto-TP/SL Card */}
+        {pendingAutoAttachTpSl && preview.side === 'BUY' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-buy/35 bg-buy/10 px-3.5 py-2.5 text-xs">
+            <div className="flex items-center gap-2 text-buy font-medium">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              <span>
+                Auto-Attach TP/SL Armed on Fill ({pendingAutoAttachTpSl.mode})
+              </span>
+            </div>
+            <div className="flex items-center gap-3 font-mono text-[11px] text-ink-secondary">
+              {pendingAutoAttachTpSl.tpPercent != null && (
+                <span className="text-buy">
+                  TP +{pendingAutoAttachTpSl.tpPercent}%
+                </span>
+              )}
+              {pendingAutoAttachTpSl.slPercent != null && (
+                <span className="text-sell">
+                  SL -{pendingAutoAttachTpSl.slPercent}%
+                </span>
+              )}
+              {pendingAutoAttachTpSl.trailingPercent != null && (
+                <span className="text-warn">
+                  Trail {pendingAutoAttachTpSl.trailingPercent}%
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Per-Account Breakdown */}
-        <div className="overflow-x-auto rounded border border-[#222938]">
+        <div className="neo-well overflow-x-auto rounded-xl">
           <table className="w-full text-left text-xs font-mono tabular-nums">
-            <thead className="bg-[#0b0e14] text-zinc-400 border-b border-[#222938]">
+            <thead className="bg-surface-subtle text-[10px] uppercase tracking-wider text-ink-muted border-b border-border-hairline font-sans">
               <tr>
-                <th className="px-3 py-2">Account</th>
-                <th className="px-3 py-2">Status</th>
-                <th className="px-3 py-2 text-right">Lots</th>
-                <th className="px-3 py-2 text-right">Gross (Rp)</th>
-                <th className="px-3 py-2 text-right">Est Fee</th>
-                <th className="px-3 py-2 text-right">Net Total (Rp)</th>
-                <th className="px-3 py-2 text-right">Daily</th>
-                <th className="px-3 py-2">Detail</th>
+                <th className="px-3 py-2.5">Account</th>
+                <th className="px-3 py-2.5">Status</th>
+                <th className="px-3 py-2.5 text-right">Lots</th>
+                <th className="px-3 py-2.5 text-right">Gross (Rp)</th>
+                <th className="px-3 py-2.5 text-right">Est Fee</th>
+                <th className="px-3 py-2.5 text-right">Net Total (Rp)</th>
+                <th className="px-3 py-2.5 text-right">Daily</th>
+                <th className="px-3 py-2.5">Detail</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1a202c]">
+            <tbody className="divide-y divide-border-hairline bg-surface">
               {preview.legs.map((leg) => (
-                <tr key={leg.accountId} className="bg-[#0d1016]">
-                  <td className="px-3 py-2 font-sans font-medium text-zinc-200">
+                <tr
+                  key={leg.accountId}
+                  className={cn(!leg.eligible && 'opacity-55')}
+                >
+                  <td className="px-3 py-2.5 font-sans font-medium text-ink">
                     {leg.label}
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-2.5">
                     {leg.eligible ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                      <Badge tone="buy">
                         <CheckCircle2 className="h-3 w-3" />
                         READY
-                      </span>
+                      </Badge>
                     ) : (
-                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
-                        {leg.skipReason ?? 'BLOCKED'}
-                      </span>
+                      <Badge tone="warn">{leg.skipReason ?? 'BLOCKED'}</Badge>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right text-zinc-100">{leg.lots}</td>
-                  <td className="px-3 py-2 text-right text-zinc-300">
-                    {leg.grossIdr.toLocaleString('id-ID')}
+                  <td className="px-3 py-2.5 text-right text-ink">{leg.lots}</td>
+                  <td className="px-3 py-2.5 text-right text-ink-secondary">
+                    {formatNumber(leg.grossIdr)}
                   </td>
-                  <td className="px-3 py-2 text-right text-zinc-400">
-                    {leg.feeIdr.toLocaleString('id-ID')}
+                  <td className="px-3 py-2.5 text-right text-ink-muted">
+                    {formatNumber(leg.feeIdr)}
                   </td>
-                  <td className="px-3 py-2 text-right text-zinc-100">
-                    {leg.netIdr.toLocaleString('id-ID')}
+                  <td className="px-3 py-2.5 text-right text-ink">
+                    {formatNumber(leg.netIdr)}
                   </td>
-                  <td className="px-3 py-2 text-right text-zinc-400">
+                  <td className="px-3 py-2.5 text-right text-ink-muted">
                     {leg.dailyOrdersUsed}/{leg.dailyOrderLimit}
                   </td>
-                  <td className="px-3 py-2 font-sans text-[11px] text-zinc-400">
+                  <td className="px-3 py-2.5 font-sans text-[11px] text-ink-muted">
                     {leg.blockedReason || leg.warnings.join(' ') || '—'}
                   </td>
                 </tr>
               ))}
             </tbody>
-            <tfoot className="bg-[#151b26] border-t border-[#222938] text-zinc-100 font-semibold">
+            <tfoot className="bg-surface-elevated border-t border-border-hairline text-ink font-semibold">
               <tr>
-                <td className="px-3 py-2 font-sans" colSpan={2}>
+                <td className="px-3 py-2.5 font-sans" colSpan={2}>
                   Total ({preview.totalEligibleAccounts} eligible)
                 </td>
-                <td className="px-3 py-2 text-right">{preview.totalLots}</td>
-                <td className="px-3 py-2 text-right">
-                  {preview.totalGrossIdr.toLocaleString('id-ID')}
+                <td className="px-3 py-2.5 text-right">{preview.totalLots}</td>
+                <td className="px-3 py-2.5 text-right">
+                  {formatNumber(preview.totalGrossIdr)}
                 </td>
-                <td className="px-3 py-2 text-right text-zinc-400">
-                  {preview.totalFeeIdr.toLocaleString('id-ID')}
+                <td className="px-3 py-2.5 text-right text-ink-muted">
+                  {formatNumber(preview.totalFeeIdr)}
                 </td>
-                <td className="px-3 py-2 text-right">
-                  Rp {preview.totalNetIdr.toLocaleString('id-ID')}
+                <td className="px-3 py-2.5 text-right">
+                  {formatIdr(preview.totalNetIdr)}
                 </td>
                 <td colSpan={2} />
               </tr>
@@ -165,34 +216,31 @@ export function OrderPreviewModal() {
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#222938]">
-          <button
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border-hairline">
+          <Button
+            variant="secondary"
+            size="md"
             onClick={() => setActivePreview(null)}
-            className="rounded border border-[#2a3447] bg-[#171c26] px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-[#1e2636] cursor-pointer"
           >
             Cancel
-          </button>
+          </Button>
 
-          <button
-            disabled={!preview.canExecute || expired || executing}
+          <Button
+            variant={isLive || preview.side === 'SELL' ? 'sell' : 'buy'}
+            size="md"
+            loading={executing}
+            disabled={!preview.canExecute || expired}
             onClick={() => void executePreview(preview.previewToken)}
-            className={`flex items-center gap-1.5 rounded px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-40 ${
-              isLive
-                ? 'bg-rose-600 hover:bg-rose-500'
-                : preview.side === 'BUY'
-                  ? 'bg-emerald-600 hover:bg-emerald-500'
-                  : 'bg-rose-600 hover:bg-rose-500'
-            }`}
           >
             <Send className="h-3.5 w-3.5" />
             {executing
-              ? 'Sending Fan-Out...'
+              ? 'Sending Fan-Out…'
               : expired
                 ? 'Preview Expired'
-                : `Confirm ${preview.side} (${preview.totalLots} lots across ${preview.totalEligibleAccounts} accs)`}
-          </button>
+                : `Confirm ${preview.side} (${preview.totalLots} lots · ${preview.totalEligibleAccounts} accs)`}
+          </Button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

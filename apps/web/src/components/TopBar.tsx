@@ -1,41 +1,72 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  Activity,
   AlertOctagon,
-  Calculator,
-  CandlestickChart,
   Clock,
-  Layers,
   Lock,
-  Radio,
+  Menu,
+  RefreshCw,
+  Search,
   ShieldAlert,
-  ShieldCheck,
-  Terminal,
   Unlock,
-  Users,
-  Volume2,
-  VolumeX,
-  Wifi,
   WifiOff,
-  X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { getIdxMarketSession } from '@stockbit-controller/shared';
+import { cn } from '../lib/cn';
+import { formatIdr } from '../lib/format';
 import { useControllerStore, type ActiveTab } from '../stores/useControllerStore';
+import { StatusDot } from './ui/Badge';
+import { Button } from './ui/Button';
+import { ConfirmButton } from './ui/ConfirmButton';
+import { Dialog } from './ui/Dialog';
+import { INPUT_CLASS } from './ui/Panel';
 
-export function TopBar() {
+const WORKSPACE_META: Record<ActiveTab, { title: string; subtitle: string }> = {
+  trade: {
+    title: 'Trade & Positions',
+    subtitle: '10-level IDX depth & multi-account execution',
+  },
+  tpsl: {
+    title: 'TP / SL Monitor',
+    subtitle: 'Hybrid failsafe, native auto-order & local trailing stops',
+  },
+  copy: {
+    title: 'Copy Trade Desk',
+    subtitle: 'Master-follower mirror rules & approval queue',
+  },
+  accounts: {
+    title: 'Accounts & Profiles',
+    subtitle: 'Chrome session fleet, RDN sync & group capacity',
+  },
+  inspector: {
+    title: 'Endpoint Inspector',
+    subtitle: 'Passive traffic capture & 14-endpoint binding matrix',
+  },
+  sizing: {
+    title: 'IDX Sizing Lab',
+    subtitle: 'Fraksi Harga tick compliance & allocation simulator',
+  },
+};
+
+/** Slim floating Liquid Glass header with centered Dynamic Island Safety Capsule, Cmd+K launcher, and contextual alert strips. */
+export function TopBar({
+  onOpenCommandPalette,
+  onOpenMobileMenu,
+}: {
+  onOpenCommandPalette: () => void;
+  onOpenMobileMenu: () => void;
+}) {
   const activeTab = useControllerStore((s) => s.activeTab);
-  const setActiveTab = useControllerStore((s) => s.setActiveTab);
-  const accounts = useControllerStore((s) => s.accounts);
   const system = useControllerStore((s) => s.system);
   const portfolio = useControllerStore((s) => s.portfolio);
-  const copyProposals = useControllerStore((s) => s.copyProposals);
-  const copyTradeRules = useControllerStore((s) => s.copyTradeRules);
-  const soundEnabled = useControllerStore((s) => s.soundEnabled);
-  const toggleSound = useControllerStore((s) => s.toggleSound);
+  const marketData = useControllerStore((s) => s.market);
+  const busyIds = useControllerStore((s) => s.busyIds);
   const wsConnected = useControllerStore((s) => s.wsConnected);
+  const initialLoaded = useControllerStore((s) => s.initialLoaded);
   const setTradingMode = useControllerStore((s) => s.setTradingMode);
   const setKillSwitch = useControllerStore((s) => s.setKillSwitch);
   const cancelAllOrders = useControllerStore((s) => s.cancelAllOrders);
+  const syncRdnNow = useControllerStore((s) => s.syncRdnNow);
 
   const [market, setMarket] = useState(() => getIdxMarketSession());
   const [showLiveModal, setShowLiveModal] = useState(false);
@@ -49,82 +80,10 @@ export function TopBar() {
     return () => clearInterval(timer);
   }, []);
 
-  const openCount = accounts.filter((a) => a.runtime.browserOpen).length;
-  const readyCount = accounts.filter(
-    (a) => a.runtime.authState === 'TRADING_READY',
-  ).length;
-  const pinLockedCount = accounts.filter(
-    (a) => a.runtime.authState === 'DATA_ONLY',
-  ).length;
-  const recordingCount = system?.recordingAccountIds.length ?? 0;
   const isLive = system?.tradingMode === 'LIVE';
   const isHalted = Boolean(system?.emergencyHalt);
   const openOrdersCount = portfolio?.openOrders.length ?? 0;
-  const armedTpSlCount = system?.armedTpSlCount ?? 0;
-  const pausedAfterRestartCount = system?.pausedAfterRestartCount ?? 0;
-  const pendingCopyCount = copyProposals.filter((p) => p.status === 'PENDING').length;
-  const enabledCopyCount = copyTradeRules.filter((r) => r.enabled).length;
-
-  const tabs: Array<{
-    id: ActiveTab;
-    label: string;
-    icon: typeof Layers;
-    badge?: string;
-    badgeTone?: 'alert' | 'normal';
-  }> = [
-    {
-      id: 'trade',
-      label: 'Trade & Positions',
-      icon: CandlestickChart,
-      badge: openOrdersCount > 0 ? `${openOrdersCount}` : undefined,
-    },
-    {
-      id: 'tpsl',
-      label: 'TP / SL Monitor',
-      icon: ShieldCheck,
-      badge:
-        pausedAfterRestartCount > 0
-          ? `${pausedAfterRestartCount} PAUSED`
-          : armedTpSlCount > 0
-            ? `${armedTpSlCount}`
-            : undefined,
-      badgeTone: pausedAfterRestartCount > 0 ? 'alert' : 'normal',
-    },
-    {
-      id: 'copy',
-      label: 'Copy Trade',
-      icon: Users,
-      badge:
-        pendingCopyCount > 0
-          ? `${pendingCopyCount} NEW`
-          : enabledCopyCount > 0
-            ? `${enabledCopyCount}`
-            : undefined,
-      badgeTone: pendingCopyCount > 0 ? 'alert' : 'normal',
-    },
-    {
-      id: 'accounts',
-      label: 'Accounts & Profiles',
-      icon: Layers,
-      badge: `${accounts.length}`,
-    },
-    {
-      id: 'inspector',
-      label: 'Endpoint Inspector',
-      icon: Terminal,
-      badge:
-        recordingCount > 0
-          ? 'REC'
-          : system
-            ? `${system.boundReadCount + system.boundWriteCount}/14`
-            : undefined,
-    },
-    {
-      id: 'sizing',
-      label: 'IDX Sizing Lab',
-      icon: Calculator,
-    },
-  ];
+  const meta = WORKSPACE_META[activeTab];
 
   const handleModeClick = () => {
     if (isLive) {
@@ -148,247 +107,259 @@ export function TopBar() {
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-[#222938] bg-[#0c0f15]/95 backdrop-blur-sm">
-        <div className="mx-auto max-w-[1600px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          {/* Left: Brand & Mode Switch */}
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-2">
-              <div className="h-7 w-7 rounded bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-                <Activity className="h-4 w-4" />
-              </div>
-              <div>
-                <div className="text-xs font-bold tracking-wider text-zinc-100 uppercase">
-                  Stockbit Controller
-                </div>
-                <div className="text-[10px] font-mono text-zinc-500">
-                  PHASE 4 · FULL MULTI-ACCOUNT TERMINAL
-                </div>
-              </div>
-            </div>
-
+      <header className="sticky top-0 z-30 border-b border-border-hairline bg-canvas/80 backdrop-blur-xl">
+        <div className="mx-auto max-w-[1640px] px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          {/* Left: Mobile Drawer Trigger + Workspace Title + Context Pill */}
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
+              type="button"
+              onClick={onOpenMobileMenu}
+              aria-label="Open navigation menu"
+              className="lg:hidden neo-raised rounded-xl p-2 text-ink-secondary hover:text-ink cursor-pointer"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+
+            <div className="min-w-0 leading-tight">
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm font-semibold tracking-[-0.02em] text-ink truncate">
+                  {meta.title}
+                </h1>
+                {activeTab === 'trade' && marketData?.quote && (
+                  <span className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-border-hairline bg-surface-subtle px-2 py-0.5 text-[10px] font-mono tabular-nums text-ink-secondary">
+                    <span className="font-semibold text-ink">
+                      {marketData.quote.symbol}
+                    </span>
+                    <span>{formatIdr(marketData.quote.lastPrice)}</span>
+                  </span>
+                )}
+              </div>
+              <p className="hidden sm:block text-[11px] text-ink-muted truncate">
+                {meta.subtitle}
+              </p>
+            </div>
+          </div>
+
+          {/* Center: Apple Dynamic Island Safety Capsule */}
+          <motion.div
+            layout
+            transition={{ type: 'spring', bounce: 0, duration: 0.3 }}
+            className={cn(
+              'glass-capsule rounded-full px-1.5 py-1 flex items-center gap-1 shrink-0 transition-colors',
+              isHalted && 'border-sell/60 ring-2 ring-sell/20',
+              isLive && !isHalted && 'border-sell/45',
+            )}
+          >
+            <button
+              type="button"
               onClick={handleModeClick}
               title={
                 isLive
-                  ? 'Click to revert immediately to DRY-RUN mode'
-                  : 'Click to unlock LIVE trading mode'
+                  ? 'Click to revert immediately to DRY-RUN simulation'
+                  : 'Click to unlock LIVE real-money trading mode'
               }
-              className={`flex items-center gap-1.5 rounded border px-2.5 py-1 text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
+              className={cn(
+                'flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-mono font-semibold cursor-pointer transition-all active:scale-[0.97]',
                 isLive
-                  ? 'border-rose-500/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
-                  : 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
-              }`}
+                  ? 'bg-sell text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]'
+                  : 'bg-warn/15 text-warn hover:bg-warn/22',
+              )}
             >
               {isLive ? (
-                <Unlock className="h-3 w-3 text-rose-400" />
+                <Unlock className="h-3 w-3" />
               ) : (
                 <Lock className="h-3 w-3" />
               )}
-              {isLive ? 'LIVE MODE' : 'DRY-RUN'}
+              <span>{isLive ? 'LIVE' : 'DRY-RUN'}</span>
             </button>
 
             <button
+              type="button"
               onClick={() => void setKillSwitch(!isHalted)}
-              className={`flex items-center gap-1.5 rounded border px-2.5 py-1 text-[11px] font-mono font-bold cursor-pointer transition-colors ${
+              className={cn(
+                'flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-mono font-bold cursor-pointer transition-all active:scale-[0.97]',
                 isHalted
-                  ? 'border-rose-500 bg-rose-600 text-white animate-pulse'
-                  : 'border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/25'
-              }`}
+                  ? 'bg-sell text-white animate-pulse'
+                  : 'bg-sell/12 text-sell hover:bg-sell/20',
+              )}
             >
-              <AlertOctagon className="h-3.5 w-3.5" />
-              {isHalted ? 'HALTED (CLICK TO RESUME)' : 'KILL SWITCH'}
+              <AlertOctagon className="h-3 w-3" />
+              <span className="hidden sm:inline">
+                {isHalted ? 'HALTED' : 'KILL SWITCH'}
+              </span>
             </button>
 
-            {isHalted && openOrdersCount > 0 && (
-              <button
-                onClick={() => void cancelAllOrders()}
-                className="rounded border border-rose-400/50 bg-rose-950/80 hover:bg-rose-900 px-2 py-1 text-[11px] font-mono font-semibold text-rose-200 cursor-pointer"
-              >
-                Cancel {openOrdersCount} Open
-              </button>
-            )}
-          </div>
-
-          {/* Center: Workspace Tabs */}
-          <nav className="flex items-center gap-1 rounded-md border border-[#222938] bg-[#090b0f] p-1">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#1a2230] text-zinc-100 border border-[#2d384d]'
-                      : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{tab.label}</span>
-                  {tab.badge && (
-                    <span
-                      className={`ml-0.5 rounded px-1.5 py-0.5 text-[10px] font-mono tabular-nums ${
-                        tab.badge === 'REC'
-                          ? 'bg-rose-500/20 text-rose-300 animate-pulse'
-                          : tab.badgeTone === 'alert'
-                            ? 'bg-amber-500/25 text-amber-200'
-                            : 'bg-[#222938] text-zinc-300'
-                      }`}
-                    >
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Right: IDX Clock, Readiness, WS */}
-          <div className="flex items-center gap-2 text-xs">
-            <div className="flex items-center gap-2 rounded border border-[#222938] bg-[#11151c] px-2.5 py-1">
-              <Clock className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="font-mono tabular-nums text-zinc-200">
-                {market.wibTime} WIB
-              </span>
+            <div className="hidden md:flex items-center gap-1.5 pl-1.5 pr-2 border-l border-border-hairline text-[11px] font-mono tabular-nums">
+              <Clock className="h-3 w-3 text-ink-muted" />
+              <span className="text-ink font-medium">{market.wibTime}</span>
               <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-mono font-semibold ${
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
                   market.isOrderWindowOpen
-                    ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'bg-zinc-800 text-zinc-400'
-                }`}
+                    ? 'bg-buy/12 text-buy'
+                    : 'bg-surface-subtle text-ink-muted',
+                )}
               >
+                <StatusDot
+                  tone={market.isOrderWindowOpen ? 'ready' : 'muted'}
+                  pulse={market.isOrderWindowOpen}
+                />
                 {market.label}
               </span>
             </div>
+          </motion.div>
 
-            <div className="flex items-center gap-2 rounded border border-[#222938] bg-[#11151c] px-2.5 py-1 font-mono tabular-nums">
-              <Radio
-                className={`h-3.5 w-3.5 ${
-                  readyCount > 0 ? 'text-emerald-400' : 'text-zinc-500'
-                }`}
-              />
-              <span className="text-zinc-200">
-                {readyCount}/{accounts.length} Ready
-              </span>
-              <span className="text-zinc-500">({openCount} open)</span>
-              {pinLockedCount > 0 && (
-                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
-                  {pinLockedCount} PIN Locked
-                </span>
-              )}
-            </div>
-
+          {/* Right: Spotlight Cmd+K Launcher + Quick Sync */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={toggleSound}
-              title={
-                soundEnabled
-                  ? 'Sound Alerts ON (Click to mute)'
-                  : 'Sound Alerts MUTED (Click to enable)'
-              }
-              className={`rounded border p-1.5 cursor-pointer ${
-                soundEnabled
-                  ? 'border-[#273042] bg-[#11151c] text-zinc-300 hover:text-white'
-                  : 'border-[#222938] bg-[#0b0e14] text-zinc-500'
-              }`}
+              type="button"
+              onClick={onOpenCommandPalette}
+              title="Open Command Palette (⌘K / Ctrl+K)"
+              className="neo-well flex items-center gap-2 rounded-full px-3 py-1.5 text-xs text-ink-muted hover:text-ink hover:border-border-strong cursor-pointer transition-colors"
             >
-              {soundEnabled ? (
-                <Volume2 className="h-3.5 w-3.5" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" />
-              )}
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden md:inline text-[11px]">Search…</span>
+              <kbd className="hidden sm:inline-block neo-raised rounded-md px-1.5 py-0.5 text-[10px] font-mono text-ink-secondary leading-none">
+                ⌘K
+              </kbd>
             </button>
 
-            <div
-              title={
-                wsConnected ? 'Live WebSocket Connected' : 'WebSocket Disconnected'
-              }
-              className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-mono ${
-                wsConnected
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-              }`}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void syncRdnNow()}
+              disabled={Boolean(busyIds['refresh-portfolio'])}
+              title="Sync live RDN & refresh portfolio"
+              aria-label="Sync live RDN and refresh portfolio"
+              className="rounded-full px-2.5"
             >
-              {wsConnected ? (
-                <Wifi className="h-3.5 w-3.5" />
-              ) : (
-                <WifiOff className="h-3.5 w-3.5" />
-              )}
-              <span>{wsConnected ? 'SYNC' : 'OFFLINE'}</span>
-            </div>
+              <RefreshCw
+                className={cn(
+                  'h-3.5 w-3.5',
+                  busyIds['refresh-portfolio'] && 'animate-spin',
+                )}
+              />
+              <span className="hidden xl:inline text-[11px]">Sync RDN</span>
+            </Button>
           </div>
         </div>
       </header>
 
-      {showLiveModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-lg border border-rose-500/40 bg-[#11151c] p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-rose-300">
-                <ShieldAlert className="h-4 w-4" />
-                <h2 className="text-sm font-semibold">Unlock LIVE Trading Mode</h2>
-              </div>
-              <button
-                onClick={() => setShowLiveModal(false)}
-                className="text-zinc-400 hover:text-zinc-200 cursor-pointer"
+      {/* Contextual Alert Strips */}
+      {isHalted && (
+        <div className="mx-auto max-w-[1640px] px-4 sm:px-6 pt-3">
+          <div className="rounded-2xl border border-sell/45 bg-sell/12 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-ink font-medium">
+              <AlertOctagon className="h-4 w-4 text-sell shrink-0" />
+              <span>
+                <strong>EMERGENCY KILL SWITCH ENGAGED</strong> — All new orders,
+                copy-trade mirrors, and local TP/SL triggers are halted.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {openOrdersCount > 0 && (
+                <ConfirmButton
+                  variant="danger"
+                  size="xs"
+                  confirmLabel={`Confirm Cancel ${openOrdersCount}`}
+                  onConfirm={() => cancelAllOrders()}
+                >
+                  Cancel {openOrdersCount} Open Orders
+                </ConfirmButton>
+              )}
+              <Button
+                variant="sell"
+                size="xs"
+                onClick={() => void setKillSwitch(false)}
               >
-                <X className="h-4 w-4" />
-              </button>
+                Resume Execution
+              </Button>
             </div>
-
-            <div className="rounded border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200 space-y-1.5">
-              <p>
-                <strong>Real-money execution:</strong> Orders sent in LIVE mode
-                route through your active Chrome sessions to{' '}
-                <code>carina.stockbit.com</code>.
-              </p>
-              <p className="text-[11px] text-rose-300/90 font-mono">
-                Core Buy/Sell Endpoints Verified:{' '}
-                {system?.liveExecutionUnlocked ? 'YES' : 'NOT YET (will block writes until bound & verified)'}
-              </p>
-            </div>
-
-            <form onSubmit={handleUnlockLive} className="space-y-3 text-xs">
-              <div>
-                <label className="block text-zinc-300 mb-1">
-                  Type{' '}
-                  <code className="font-mono text-rose-300 bg-[#090b0f] px-1.5 py-0.5 rounded">
-                    ENABLE LIVE TRADING
-                  </code>{' '}
-                  to confirm:
-                </label>
-                <input
-                  type="text"
-                  autoFocus
-                  value={confirmPhrase}
-                  onChange={(e) => setConfirmPhrase(e.target.value)}
-                  placeholder="ENABLE LIVE TRADING"
-                  className="w-full rounded border border-[#2a3447] bg-[#090b0f] px-3 py-2 font-mono text-zinc-100 focus:border-rose-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowLiveModal(false)}
-                  className="rounded border border-[#2a3447] bg-[#171c26] px-3 py-1.5 text-zinc-300 cursor-pointer"
-                >
-                  Stay in DRY-RUN
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    unlocking || confirmPhrase.trim() !== 'ENABLE LIVE TRADING'
-                  }
-                  className="rounded bg-rose-600 hover:bg-rose-500 disabled:opacity-40 px-4 py-1.5 font-semibold text-white cursor-pointer"
-                >
-                  {unlocking ? 'Unlocking...' : 'Enable LIVE Mode'}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
+
+      {initialLoaded && !wsConnected && (
+        <div className="mx-auto max-w-[1640px] px-4 sm:px-6 pt-3">
+          <div className="rounded-2xl border border-warn/40 bg-warn/12 px-4 py-2 flex items-center gap-2 text-[11px] text-warn font-mono">
+            <WifiOff className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              WebSocket connection offline — quotes, open orders, and positions
+              may be stale while automatically reconnecting…
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Unlock LIVE Mode Dialog */}
+      <Dialog
+        open={showLiveModal}
+        onClose={() => setShowLiveModal(false)}
+        title="Unlock LIVE Trading Mode"
+        subtitle="Real-money execution via authenticated Chrome sessions"
+        icon={<ShieldAlert className="h-4 w-4 text-sell" />}
+        tone="danger"
+        maxWidth="md"
+      >
+        <div className="space-y-4">
+          <div className="rounded-xl border border-sell/30 bg-sell/10 p-3.5 text-xs text-ink-secondary space-y-1.5">
+            <p>
+              <strong className="text-ink">Real-money execution:</strong> Orders
+              sent in LIVE mode route through your active Chrome sessions to{' '}
+              <code className="text-sell font-mono">carina.stockbit.com</code>.
+            </p>
+            <p className="text-[11px] font-mono text-ink-muted">
+              Core Buy/Sell Endpoints Verified:{' '}
+              <span
+                className={
+                  system?.liveExecutionUnlocked ? 'text-buy font-semibold' : 'text-warn'
+                }
+              >
+                {system?.liveExecutionUnlocked
+                  ? 'YES'
+                  : 'NOT YET (writes blocked until bound & verified)'}
+              </span>
+            </p>
+          </div>
+
+          <form onSubmit={handleUnlockLive} className="space-y-3.5 text-xs">
+            <div>
+              <label className="block text-ink-secondary mb-1.5">
+                Type{' '}
+                <code className="font-mono text-sell bg-surface-subtle border border-border-hairline px-1.5 py-0.5 rounded-md">
+                  ENABLE LIVE TRADING
+                </code>{' '}
+                to confirm:
+              </label>
+              <input
+                type="text"
+                autoFocus
+                value={confirmPhrase}
+                onChange={(e) => setConfirmPhrase(e.target.value)}
+                placeholder="ENABLE LIVE TRADING"
+                className={cn(INPUT_CLASS, 'font-mono focus:border-sell')}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border-hairline">
+              <Button
+                variant="secondary"
+                onClick={() => setShowLiveModal(false)}
+              >
+                Stay in DRY-RUN
+              </Button>
+              <Button
+                type="submit"
+                variant="sell"
+                loading={unlocking}
+                disabled={confirmPhrase.trim() !== 'ENABLE LIVE TRADING'}
+              >
+                {unlocking ? 'Unlocking…' : 'Enable LIVE Mode'}
+              </Button>
+            </div>
+          </form>
+        </div>
+      </Dialog>
     </>
   );
 }

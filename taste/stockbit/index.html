@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Stockbit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
+<style>
+  :root { --canvas: #eaeae7; --canvas-ink: #6e6d68; }
+  :root {
+    --taste-ground: #ffffff;
+    --taste-surface: #f7f7f7;
+    --taste-surface-alt: #fbfbfb;
+    --taste-ink: #333333;
+    --taste-ink-soft: #858585;
+    --taste-line: #ededed;
+    --taste-line-strong: #dadada;
+    --taste-accent: #00ab6b;
+    --taste-accent-soft: #ebf8f3;
+    --taste-danger: #ee4a49;
+    --taste-danger-soft: #fdeded;
+    --taste-warn: #f5931b;
+    --taste-warn-soft: #fef4e8;
+    --taste-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --taste-mono: "JetBrains Mono", ui-monospace, monospace;
+    --taste-radius: 6px;
+    --taste-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · STOCKBIT
+Source:   https://stockbit.com/ · captured 2026-12-09 (source.png is the reference: not committed, remove it before sharing)
+Feels:    crisp, daylight financial editorial; white paper ground with surgical emerald #00ab6b signals
+Rules:    - Ink #333333 / #858585 / #b5b5b5 on #ffffff; subtle surfaces #f7f7f7 and #fbfbfb
+          - Display bold 700 at 58/58, tracking -0.025em; body 15–19px at 400 with 1.45 line-height
+          - Emerald #00ab6b owns primary buy actions; crimson #ee4a49 and orange #f5931b stay strictly semantic
+          - Hairlines 1px #ededed and #dadada; radii 4–6px on buttons/inputs, 10–12px on sheets
+          - Hover shifts colour or border in 150–300ms ease; tabular-nums on every quote, lot, and IDR figure
+Swaps:    BitSans -> Plus Jakarta Sans (BitSans is proprietary; Plus Jakarta Sans matches geometric humanist proportions)
+Avoid:    purple/violet marketing tints on trading surfaces, heavy drop shadows, non-tabular quote digits
+-->
+
+<template id="source" data-name="Source · Stockbit home (1440×900)" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); }
+    .frame { padding: 14px; }
+    img { display: block; width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--taste-line); }
+    .meta { margin-top: 8px; font: 400 11px/16px var(--taste-mono); color: var(--taste-ink-soft); }
+  </style>
+  <div class="frame">
+    <img src="source.png" alt="Stockbit.com desktop capture at 1440px viewport">
+    <div class="meta">stockbit.com · 1440×900 capture · reference only</div>
+  </div>
+</template>
+
+<template id="palette" data-name="Palette · crisp white ground, charcoal ink, emerald & trading signals" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 400 13px/18px var(--taste-sans); }
+    .wrap { padding: 28px; }
+    .strip { display: flex; height: 108px; border-radius: 10px; overflow: hidden; border: 1px solid var(--taste-line-strong); }
+    .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 14px 16px; margin-top: 20px; }
+    .keys i { display: block; width: 16px; height: 16px; border-radius: 4px; margin-bottom: 6px; border: 1px solid var(--taste-line-strong); }
+    .hex { font: 600 12px/16px var(--taste-mono); }
+    .role { font-size: 11px; color: var(--taste-ink-soft); margin-top: 2px; }
+  </style>
+  <div class="wrap">
+    <div class="strip">
+      <div style="flex:54;background:#ffffff"></div>
+      <div style="flex:16;background:#f7f7f7"></div>
+      <div style="flex:12;background:#333333"></div>
+      <div style="flex:7;background:#00ab6b"></div>
+      <div style="flex:5;background:#ebf8f3"></div>
+      <div style="flex:3;background:#ee4a49"></div>
+      <div style="flex:3;background:#f5931b"></div>
+    </div>
+    <div class="keys">
+      <div><i style="background:#ffffff"></i><div class="hex">#ffffff</div><div class="role">ground · 54%</div></div>
+      <div><i style="background:#f7f7f7"></i><div class="hex">#f7f7f7</div><div class="role">surface · 16%</div></div>
+      <div><i style="background:#333333"></i><div class="hex">#333333</div><div class="role">ink · 12%</div></div>
+      <div><i style="background:#00ab6b"></i><div class="hex">#00ab6b</div><div class="role">emerald buy · 7%</div></div>
+      <div><i style="background:#ebf8f3"></i><div class="hex">#ebf8f3</div><div class="role">emerald tint · 5%</div></div>
+      <div><i style="background:#ee4a49"></i><div class="hex">#ee4a49</div><div class="role">crimson sell · 3%</div></div>
+      <div><i style="background:#f5931b"></i><div class="hex">#f5931b</div><div class="role">amber warn · 3%</div></div>
+    </div>
+  </div>
+</template>
+
+<template id="fonts" data-name="Fonts · Plus Jakarta Sans (BitSans swap) & JetBrains Mono" data-w="580">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .card { padding: 28px; display: grid; grid-template-columns: auto 1fr; gap: 8px 28px; align-items: end; }
+    .aa { font-size: 96px; line-height: .85; letter-spacing: -0.04em; font-weight: 700; color: var(--taste-ink); }
+    .set { font-size: 14px; line-height: 22px; color: var(--taste-ink-soft); word-break: break-word; }
+    .weights { grid-column: 1 / -1; margin-top: 20px; border-top: 1px solid var(--taste-line); }
+    .weights div { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--taste-line); font-size: 18px; }
+    .weights span { font-size: 12px; font-weight: 400; color: var(--taste-ink-soft); }
+    .mono-row { font-family: var(--taste-mono); font-variant-numeric: tabular-nums; font-size: 15px !important; }
+    .name { grid-column: 1 / -1; margin-top: 12px; font-size: 12px; color: var(--taste-ink-soft); }
+  </style>
+  <div class="card">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz 0123456789</div>
+    <div class="weights">
+      <div style="font-weight:700">Orderbook &amp; Market Depth <span>700 · display, ticker symbols</span></div>
+      <div style="font-weight:600">Consolidated Holdings <span>600 · section titles, buttons</span></div>
+      <div style="font-weight:400">Disciplined multi-account execution <span>400 · body, table labels</span></div>
+      <div class="mono-row" style="font-weight:600">Rp 9.650 (+1.58%) · 240 Lots <span>JetBrains Mono · tabular prices</span></div>
+    </div>
+    <div class="name">Swaps: BitSans → Plus Jakarta Sans (open-licence geometric humanist sans)</div>
+  </div>
+</template>
+
+<template id="type-scale" data-name="Type scale · headline to micro label" data-w="700">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .row { display: grid; grid-template-columns: 1fr 220px; align-items: baseline; gap: 20px; padding: 14px 28px; border-top: 1px solid var(--taste-line); }
+    .row:first-child { border-top: 0; padding-top: 24px; }
+    .row:last-child { padding-bottom: 24px; }
+    .label { font: 400 11px/16px var(--taste-mono); color: var(--taste-ink-soft); font-variant-numeric: tabular-nums; text-align: right; }
+  </style>
+  <div class="row"><span style="font: 700 44px/46px var(--taste-sans); letter-spacing: -0.025em">Execute across desks.</span><span class="label">display · 700 · 44/46 · −0.025em</span></div>
+  <div class="row"><span style="font: 700 24px/30px var(--taste-sans); letter-spacing: -0.02em">Portfolio Valuation</span><span class="label">heading · 700 · 24/30 · −0.02em</span></div>
+  <div class="row"><span style="font: 600 16px/22px var(--taste-sans); letter-spacing: -0.01em">Consolidated Multi-Account Positions</span><span class="label">title · 600 · 16/22 · −0.01em</span></div>
+  <div class="row"><span style="font: 400 14px/21px var(--taste-sans); color: #575757">Route limit orders simultaneously with automatic IDX tick snapping.</span><span class="label">body · 400 · 14/21 · 0</span></div>
+  <div class="row"><span style="font: 600 11px/14px var(--taste-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--taste-ink-soft)">BID LOTS · OFFER LOTS</span><span class="label">label · 600 · 11/14 · +0.06em</span></div>
+</template>
+
+<template id="signature" data-name="Signature · Stockbit orderbook & live quote card" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-surface); color: var(--taste-ink); font-family: var(--taste-sans); padding: 24px; }
+    .card { background: #ffffff; border: 1px solid var(--taste-line-strong); border-radius: 12px; overflow: hidden; }
+    .quote { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--taste-line); }
+    .sym { display: flex; align-items: center; gap: 10px; }
+    .code { font: 700 20px/24px var(--taste-mono); letter-spacing: -0.02em; }
+    .pill { font: 600 11px/1 var(--taste-mono); padding: 4px 9px; border-radius: 999px; background: var(--taste-accent-soft); color: #008755; border: 1px solid #cceee1; }
+    .sub { font-size: 12px; color: var(--taste-ink-soft); margin-top: 3px; font-family: var(--taste-mono); font-variant-numeric: tabular-nums; }
+    .price { text-align: right; font-family: var(--taste-mono); font-variant-numeric: tabular-nums; }
+    .last { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .chg { font-size: 12px; font-weight: 600; color: #008755; margin-top: 2px; }
+    .bar-wrap { display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: #fbfbfb; border-bottom: 1px solid var(--taste-line); font: 600 11px/1 var(--taste-mono); font-variant-numeric: tabular-nums; }
+    .track { flex: 1; height: 6px; border-radius: 999px; background: var(--taste-danger-soft); overflow: hidden; }
+    .fill { width: 64%; height: 100%; background: var(--taste-accent); border-radius: 999px; }
+    .book { display: grid; grid-template-columns: repeat(4, 1fr); font: 500 12px/16px var(--taste-mono); font-variant-numeric: tabular-nums; }
+    .head { padding: 8px 14px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--taste-ink-soft); background: #fbfbfb; border-bottom: 1px solid var(--taste-line); }
+    .cell { position: relative; padding: 7px 14px; border-bottom: 1px solid var(--taste-line); }
+    .cell.r { text-align: right; }
+    .bid-p { color: #008755; font-weight: 700; }
+    .ask-p { color: #d63a39; font-weight: 700; }
+    .depth-b { position: absolute; inset: 2px 0 2px auto; background: rgba(0,171,107,0.12); pointer-events: none; }
+    .depth-a { position: absolute; inset: 2px auto 2px 0; background: rgba(238,74,73,0.12); pointer-events: none; }
+  </style>
+  <div class="card">
+    <div class="quote">
+      <div>
+        <div class="sym"><span class="code">BBRI</span><span class="pill">IDX · OPEN</span></div>
+        <div class="sub">H 4.920 · L 4.810 · Prev 4.830</div>
+      </div>
+      <div class="price">
+        <div class="last">Rp 4.900</div>
+        <div class="chg">+70 (+1.45%)</div>
+      </div>
+    </div>
+    <div class="bar-wrap">
+      <span style="color:#008755">Bid 64%</span>
+      <div class="track"><div class="fill"></div></div>
+      <span style="color:var(--taste-ink-soft)">Spread Rp 10</span>
+      <span style="color:#d63a39">Offer 36%</span>
+    </div>
+    <div class="book">
+      <div class="head r">Bid Lots</div><div class="head r">Bid</div><div class="head">Offer</div><div class="head r">Offer Lots</div>
+      <div class="cell r">18,420</div><div class="cell r bid-p"><span class="depth-b" style="width:72%"></span>4,890</div><div class="cell ask-p"><span class="depth-a" style="width:45%"></span>4,900</div><div class="cell r">9,210</div>
+      <div class="cell r">24,100</div><div class="cell r bid-p"><span class="depth-b" style="width:94%"></span>4,880</div><div class="cell ask-p"><span class="depth-a" style="width:62%"></span>4,910</div><div class="cell r">14,050</div>
+      <div class="cell r">11,640</div><div class="cell r bid-p"><span class="depth-b" style="width:48%"></span>4,870</div><div class="cell ask-p"><span class="depth-a" style="width:30%"></span>4,920</div><div class="cell r">6,400</div>
+    </div>
+  </div>
+</template>
+
+<template id="primary-button" data-name="Button · Stockbit emerald, outline & crimson states" data-w="600">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); }
+    .grid { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 14px 18px; padding: 28px; align-items: center; }
+    .lbl { font: 500 11px/1 var(--taste-mono); color: var(--taste-ink-soft); }
+    button { font: 600 13px/1 var(--taste-sans); border-radius: 6px; padding: 10px 16px; cursor: pointer; border: 1px solid transparent;
+             transition: background-color 150ms var(--taste-ease), border-color 150ms var(--taste-ease), transform 120ms var(--taste-ease); }
+    .buy { background: var(--taste-accent); color: #ffffff; }
+    .buy:hover, .buy.is-hover { background: #00975e; }
+    .outline { background: #ffffff; color: #008755; border-color: var(--taste-accent); }
+    .outline:hover, .outline.is-hover { background: var(--taste-accent-soft); }
+    .sell { background: var(--taste-danger); color: #ffffff; }
+    .sell:hover, .sell.is-hover { background: #d63a39; }
+    button:active, button.is-press { transform: scale(0.97); }
+    button:focus-visible, button.is-focus { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+  <div class="grid">
+    <span class="lbl">rest</span><span class="lbl">hover</span><span class="lbl">press</span><span class="lbl">focus</span>
+    <button class="buy" type="button">Buy Order</button><button class="buy is-hover" type="button">Buy Order</button><button class="buy is-press" type="button">Buy Order</button><button class="buy is-focus" type="button">Buy Order</button>
+    <button class="outline" type="button">Sign Up</button><button class="outline is-hover" type="button">Sign Up</button><button class="outline is-press" type="button">Sign Up</button><button class="outline is-focus" type="button">Sign Up</button>
+    <button class="sell" type="button">Sell All</button><button class="sell is-hover" type="button">Sell All</button><button class="sell is-press" type="button">Sell All</button><button class="sell is-focus" type="button">Sell All</button>
+  </div>
+</template>
+
+<template id="status-pills" data-name="Pills · semantic trading & protection badges" data-w="540">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-mono); padding: 24px 28px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid transparent; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; }
+    .buy { background: #ebf8f3; color: #008755; border-color: #cceee1; }
+    .buy .dot { background: #00ab6b; }
+    .warn { background: #fef4e8; color: #b46105; border-color: #fde7cd; }
+    .warn .dot { background: #f5931b; }
+    .sell { background: #fdeded; color: #c83231; border-color: #fbdfdf; }
+    .sell .dot { background: #ee4a49; }
+    .neutral { background: #f5f5f5; color: #575757; border-color: #e5e5e5; }
+    .neutral .dot { background: #858585; }
+  </style>
+  <div class="row">
+    <span class="pill buy"><span class="dot"></span>TRADING READY</span>
+    <span class="pill buy"><span class="dot"></span>TP/SL ARMED</span>
+    <span class="pill warn"><span class="dot"></span>DRY-RUN SIM</span>
+    <span class="pill sell"><span class="dot"></span>LIVE HALTED</span>
+    <span class="pill neutral"><span class="dot"></span>CLOSED</span>
+  </div>
+</template>
+
+<template id="motion-demo" data-name="Motion · crisp 180ms emerald confirm pulse" data-w="420" data-h="160">
+  <style>
+    :host { display: grid; place-items: center; height: 100%; background: var(--taste-surface); font-family: var(--taste-sans); position: relative; }
+    .chip { display: inline-flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 999px; background: #ffffff;
+            border: 1px solid var(--taste-line-strong); font: 600 13px/1 var(--taste-mono); color: var(--taste-ink);
+            transition: transform 220ms var(--taste-ease), border-color 220ms var(--taste-ease), background-color 220ms var(--taste-ease); }
+    .chip.active { border-color: #00ab6b; background: #ebf8f3; color: #008755; transform: scale(1.03); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #858585; transition: background-color 220ms; }
+    .chip.active .dot { background: #00ab6b; }
+    .pause { position: absolute; right: 12px; bottom: 10px; font: 500 11px var(--taste-sans); background: none; border: 0; color: var(--taste-ink-soft); cursor: pointer; }
+    .pause:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; border-radius: 3px; }
+    @media (prefers-reduced-motion: reduce) { .chip { transition: none; transform: none; } }
+  </style>
+  <div class="chip active"><span class="dot"></span><span>SYNC · 4/4 READY</span></div>
+  <button class="pause" type="button">Pause</button>
+</template>
+
+<template id="application" data-name="Application · Dual-theme multi-account order ticket" data-w="540">
+  <style>
+    :host { display: block; background: #faf9f5; color: #1f1e1c; font-family: var(--taste-sans); padding: 24px; }
+    .ticket { background: #ffffff; border: 1px solid rgba(28,25,23,0.1); border-radius: 16px; padding: 18px;
+              box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 8px 24px -10px rgba(28,25,23,0.1); }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: #f2f0e8;
+           box-shadow: inset 0 1px 2px rgba(28,25,23,0.08); margin-bottom: 14px; }
+    .seg button { border: 0; border-radius: 9px; padding: 9px 12px; font: 600 12px/1 var(--taste-sans); cursor: pointer; }
+    .seg .on { background: #00ab6b; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 1px 3px rgba(0,171,107,0.3); }
+    .seg .off { background: transparent; color: #5a5751; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .label { font-size: 12px; font-weight: 500; color: #5a5751; }
+    .well { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: #f2f0e8;
+            border: 1px solid rgba(28,25,23,0.08); box-shadow: inset 0 1px 2px rgba(28,25,23,0.06); font: 600 14px/1 var(--taste-mono); font-variant-numeric: tabular-nums; }
+    .cta { width: 100%; border: 0; border-radius: 12px; padding: 12px 16px; background: #00ab6b; color: #ffffff;
+           font: 600 13px/1 var(--taste-sans); cursor: pointer; box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 2px 8px rgba(0,171,107,0.28); }
+    .cta:focus-visible, .seg button:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+  </style>
+  <div class="ticket">
+    <div class="seg">
+      <button class="on" type="button">BUY TLKM</button>
+      <button class="off" type="button">SELL TLKM</button>
+    </div>
+    <div class="row">
+      <span class="label">Limit Price (IDR)</span>
+      <div class="well"><span>−</span><span>2.840</span><span>+</span></div>
+    </div>
+    <div class="row">
+      <span class="label">Allocation · 3 Accounts</span>
+      <span style="font: 600 12px/1 var(--taste-mono); color: #008755">~350 Lots · Rp 99,4M</span>
+    </div>
+    <button class="cta" type="button">Preview Multi-Account Order</button>
+  </div>
+</template>
+
+<script>
+  taste.setup('motion-demo', (root) => {
+    const chip = root.querySelector('.chip');
+    const btn = root.querySelector('.pause');
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      chip.classList.add('active');
+      btn.hidden = true;
+      return;
+    }
+    let active = true, paused = false;
+    const id = setInterval(() => {
+      if (paused) return;
+      active = !active;
+      chip.classList.toggle('active', active);
+    }, 1800);
+    btn.addEventListener('click', () => {
+      paused = !paused;
+      btn.textContent = paused ? 'Play' : 'Pause';
+    });
+    return () => clearInterval(id);
+  });
+</script>
+</body>
+</html>

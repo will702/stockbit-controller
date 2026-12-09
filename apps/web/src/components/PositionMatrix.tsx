@@ -1,29 +1,49 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Download,
   Flame,
   History,
   Layers,
   ListOrdered,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import { isValidIdxPrice, snapToIdxTick, stepIdxTick } from '@stockbit-controller/shared';
+import { cn } from '../lib/cn';
+import {
+  formatIdr,
+  formatNumber,
+  formatSignedIdr,
+  formatSignedPct,
+} from '../lib/format';
 import { useControllerStore } from '../stores/useControllerStore';
+import { Badge, StatusDot } from './ui/Badge';
+import { Button } from './ui/Button';
+import { ConfirmButton } from './ui/ConfirmButton';
+import { EmptyState } from './ui/EmptyState';
+import { Panel } from './ui/Panel';
+import { SegmentedControl } from './ui/SegmentedControl';
+import { KpiSkeletonStrip, TableSkeleton } from './ui/Skeleton';
 
 type MatrixTab = 'holdings' | 'orders' | 'history';
 
+/** Portfolio KPI strip, consolidated multi-account holdings with TP/SL badges, open orders, and audit log. */
 export function PositionMatrix({
   onSelectSymbol,
 }: {
-  onSelectSymbol: (symbol: string, side?: 'BUY' | 'SELL') => void;
+  onSelectSymbol: (symbol: string, side?: 'BUY' | 'SELL', price?: number) => void;
 }) {
   const accounts = useControllerStore((s) => s.accounts);
   const system = useControllerStore((s) => s.system);
   const portfolio = useControllerStore((s) => s.portfolio);
   const orderHistory = useControllerStore((s) => s.orderHistory);
+  const tpslRules = useControllerStore((s) => s.tpslRules);
+  const initialLoaded = useControllerStore((s) => s.initialLoaded);
   const busyIds = useControllerStore((s) => s.busyIds);
   const updateRdnSyncConfig = useControllerStore((s) => s.updateRdnSyncConfig);
   const syncRdnNow = useControllerStore((s) => s.syncRdnNow);
@@ -53,11 +73,28 @@ export function PositionMatrix({
   const totalCash = balances.reduce((s, b) => s + b.rdnCashIdr, 0);
   const totalLiveRdnCash = liveBalances.reduce((s, b) => s + b.rdnCashIdr, 0);
   const totalEquity = balances.reduce((s, b) => s + b.totalEquityIdr, 0);
+  const totalMarketValue = consolidated.reduce((s, r) => s + r.totalMarketValueIdr, 0);
   const totalPnl = consolidated.reduce((s, r) => s + r.totalUnrealizedPnlIdr, 0);
+  const totalCostBasis = totalMarketValue - totalPnl;
+  const totalPnlPct = totalCostBasis > 0 ? (totalPnl / totalCostBasis) * 100 : 0;
+  const investedPct =
+    totalEquity > 0 ? Math.min(100, Math.round((totalMarketValue / totalEquity) * 100)) : 0;
+
   const isDryRun = system?.tradingMode !== 'LIVE';
   const autoSyncEnabled = rdnSync?.autoSyncEnabled ?? true;
   const autoSyncSec = Math.round((rdnSync?.intervalMs ?? 15_000) / 1000);
   const syncedCount = rdnSync?.syncedCount ?? 0;
+
+  const protectionBySymbol = useMemo(() => {
+    const map = new Map<string, { armed: number; paused: number }>();
+    for (const r of tpslRules) {
+      const cur = map.get(r.symbol) ?? { armed: 0, paused: 0 };
+      if (r.status === 'ARMED' || r.status === 'TRIGGERING') cur.armed += 1;
+      if (r.status === 'PAUSED' || r.status === 'PAUSED_AFTER_RESTART') cur.paused += 1;
+      map.set(r.symbol, cur);
+    }
+    return map;
+  }, [tpslRules]);
 
   const handleQuickSellPercent = async (
     symbol: string,
@@ -80,261 +117,343 @@ export function PositionMatrix({
   };
 
   return (
-    <div className="space-y-3">
-      {/* Portfolio Summary Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div className="rounded-lg border border-[#222938] bg-[#11151c] p-3 font-mono tabular-nums">
-          <div className="text-[10px] text-zinc-500 uppercase font-sans">
-            Total Equity ({accounts.length} Accs)
-          </div>
-          <div className="text-sm font-bold text-zinc-100 mt-1">
-            Rp {totalEquity.toLocaleString('id-ID')}
-          </div>
-        </div>
-        <div className="rounded-lg border border-[#222938] bg-[#11151c] p-3 font-mono tabular-nums">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-[10px] text-zinc-500 uppercase font-sans">
-              Combined RDN Cash
+    <div className="space-y-4">
+      {/* Portfolio KPI Summary Bar */}
+      {!initialLoaded ? (
+        <KpiSkeletonStrip />
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <Panel className="p-4 font-mono tabular-nums">
+            <div className="text-[11px] text-ink-muted font-sans font-medium">
+              Total Equity
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                void updateRdnSyncConfig({ autoSyncEnabled: !autoSyncEnabled })
-              }
-              title={
-                autoSyncEnabled
-                  ? `Auto-syncing live RDN every ${autoSyncSec}s (${syncedCount}/${accounts.length} synced)`
-                  : 'RDN auto-sync paused — click to enable'
-              }
-              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-mono font-semibold cursor-pointer ${
-                autoSyncEnabled
-                  ? syncedCount > 0
-                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                    : 'border-sky-500/40 bg-sky-500/10 text-sky-300'
-                  : 'border-[#2a3447] bg-[#171c26] text-zinc-400'
-              }`}
-            >
-              {autoSyncEnabled && (
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    syncedCount > 0
-                      ? 'bg-emerald-400 animate-pulse'
-                      : 'bg-sky-400'
-                  }`}
-                />
-              )}
-              {autoSyncEnabled ? `AUTO ${autoSyncSec}s` : 'AUTO OFF'}
-            </button>
-          </div>
-          <div className="text-sm font-bold text-zinc-100 mt-1">
-            Rp {totalCash.toLocaleString('id-ID')}
-          </div>
-          {isDryRun &&
-            liveBalances.length > 0 &&
-            totalLiveRdnCash !== totalCash && (
-              <div className="mt-1 flex items-center justify-between gap-1.5 text-[10px]">
-                <span className="text-emerald-300/90 truncate">
-                  Live RDN: Rp {totalLiveRdnCash.toLocaleString('id-ID')}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void syncRdnNow({ applyToDryRun: true })}
-                  className="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300 cursor-pointer"
-                >
-                  Match Live
-                </button>
+            <div className="text-xl font-bold tracking-[-0.025em] text-ink mt-1.5 leading-tight">
+              {formatIdr(totalEquity)}
+            </div>
+            <div className="text-[11px] text-ink-muted mt-1.5">
+              {investedPct}% invested · {accounts.length} accs
+            </div>
+          </Panel>
+
+          <Panel className="p-4 font-mono tabular-nums">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] text-ink-muted font-sans font-medium whitespace-nowrap truncate">
+                RDN Cash
               </div>
-            )}
-        </div>
-        <div className="rounded-lg border border-[#222938] bg-[#11151c] p-3 font-mono tabular-nums">
-          <div className="text-[10px] text-zinc-500 uppercase font-sans">
-            Unrealized P&L
-          </div>
-          <div
-            className={`text-sm font-bold mt-1 ${
-              totalPnl > 0
-                ? 'text-emerald-400'
-                : totalPnl < 0
-                  ? 'text-rose-400'
-                  : 'text-zinc-200'
-            }`}
-          >
-            {totalPnl >= 0 ? '+' : ''}Rp {totalPnl.toLocaleString('id-ID')}
-          </div>
-        </div>
-        <div className="rounded-lg border border-[#222938] bg-[#11151c] p-3 flex items-center justify-between">
-          <div className="font-mono tabular-nums">
-            <div className="text-[10px] text-zinc-500 uppercase font-sans">
-              Open Orders
+              <button
+                type="button"
+                onClick={() =>
+                  void updateRdnSyncConfig({ autoSyncEnabled: !autoSyncEnabled })
+                }
+                title={
+                  autoSyncEnabled
+                    ? `Auto-syncing live RDN every ${autoSyncSec}s (${syncedCount}/${accounts.length} synced)`
+                    : 'RDN auto-sync paused — click to enable'
+                }
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-mono font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0',
+                  autoSyncEnabled
+                    ? syncedCount > 0
+                      ? 'border-buy/35 bg-buy/12 text-buy'
+                      : 'border-accent/35 bg-accent/12 text-accent'
+                    : 'border-border-hairline bg-surface-elevated text-ink-muted',
+                )}
+              >
+                {autoSyncEnabled && (
+                  <StatusDot
+                    tone={syncedCount > 0 ? 'ready' : 'accent'}
+                    pulse={syncedCount > 0}
+                  />
+                )}
+                {autoSyncEnabled ? `AUTO ${autoSyncSec}s` : 'AUTO OFF'}
+              </button>
             </div>
-            <div className="text-sm font-bold text-zinc-100 mt-1">
-              {openOrders.length}
+            <div className="text-xl font-bold tracking-[-0.025em] text-ink mt-1.5 leading-tight">
+              {formatIdr(totalCash)}
             </div>
-          </div>
-          <button
-            onClick={() => void syncRdnNow()}
-            disabled={Boolean(busyIds['refresh-portfolio'])}
-            className="rounded border border-[#2a3447] bg-[#171c26] hover:bg-[#1f2736] p-2 text-zinc-300 cursor-pointer disabled:opacity-40"
-            title="Sync live RDN & refresh portfolio across accounts"
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${busyIds['refresh-portfolio'] ? 'animate-spin' : ''}`}
-            />
-          </button>
+            {isDryRun &&
+              liveBalances.length > 0 &&
+              totalLiveRdnCash !== totalCash && (
+                <div className="mt-1.5 flex items-center justify-between gap-1.5 text-[10px]">
+                  <span className="text-buy truncate">
+                    Live: {formatIdr(totalLiveRdnCash)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void syncRdnNow({ applyToDryRun: true })}
+                    className="shrink-0 rounded-full border border-buy/35 bg-buy/12 hover:bg-buy/20 px-2 py-0.5 text-[9px] font-semibold text-buy cursor-pointer"
+                  >
+                    Match Live
+                  </button>
+                </div>
+              )}
+          </Panel>
+
+          <Panel className="p-4 font-mono tabular-nums">
+            <div className="text-[11px] text-ink-muted font-sans font-medium whitespace-nowrap">
+              Unrealized P&amp;L
+            </div>
+            <div
+              className={cn(
+                'text-xl font-bold tracking-[-0.025em] mt-1.5 leading-tight',
+                totalPnl > 0
+                  ? 'text-buy'
+                  : totalPnl < 0
+                    ? 'text-sell'
+                    : 'text-ink-secondary',
+              )}
+            >
+              {formatSignedIdr(totalPnl)}
+            </div>
+            <div
+              className={cn(
+                'text-[11px] mt-1.5 whitespace-nowrap truncate',
+                totalPnl > 0
+                  ? 'text-buy'
+                  : totalPnl < 0
+                    ? 'text-sell'
+                    : 'text-ink-muted',
+              )}
+            >
+              {formatSignedPct(totalPnlPct)} · {consolidated.length} ticker(s)
+            </div>
+          </Panel>
+
+          <Panel className="p-4 flex items-center justify-between gap-2">
+            <div className="font-mono tabular-nums min-w-0">
+              <div className="text-[11px] text-ink-muted font-sans font-medium whitespace-nowrap">
+                Open Orders
+              </div>
+              <div className="text-xl font-bold tracking-[-0.025em] text-ink mt-1.5 leading-tight">
+                {openOrders.length}
+              </div>
+              <div className="text-[11px] text-ink-muted mt-1.5 whitespace-nowrap truncate">
+                {orderHistory.length} batches
+              </div>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void syncRdnNow()}
+              disabled={Boolean(busyIds['refresh-portfolio'])}
+              title="Sync live RDN & refresh portfolio across accounts"
+              aria-label="Sync RDN and refresh portfolio"
+            >
+              <RefreshCw
+                className={cn(
+                  'h-3.5 w-3.5',
+                  busyIds['refresh-portfolio'] && 'animate-spin',
+                )}
+              />
+              <span className="hidden xl:inline">Sync</span>
+            </Button>
+          </Panel>
         </div>
-      </div>
+      )}
 
       {/* Main Matrix Panel */}
-      <div className="rounded-lg border border-[#222938] bg-[#11151c] overflow-hidden">
+      <Panel className="overflow-hidden">
         {/* Sub-tab header */}
-        <div className="border-b border-[#222938] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setSubTab('holdings')}
-              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                subTab === 'holdings'
-                  ? 'bg-[#1a2230] text-zinc-100 border border-[#2d384d]'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              Consolidated Holdings ({consolidated.length})
-            </button>
-            <button
-              onClick={() => setSubTab('orders')}
-              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                subTab === 'orders'
-                  ? 'bg-[#1a2230] text-zinc-100 border border-[#2d384d]'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <ListOrdered className="h-3.5 w-3.5" />
-              Open Orders ({openOrders.length})
-            </button>
-            <button
-              onClick={() => setSubTab('history')}
-              className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                subTab === 'history'
-                  ? 'bg-[#1a2230] text-zinc-100 border border-[#2d384d]'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <History className="h-3.5 w-3.5" />
-              Audit Log ({orderHistory.length})
-            </button>
-          </div>
+        <div className="border-b border-border-hairline px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+          <SegmentedControl<MatrixTab>
+            value={subTab}
+            onChange={setSubTab}
+            options={[
+              {
+                value: 'holdings',
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Layers className="h-3.5 w-3.5" />
+                    Consolidated Holdings ({consolidated.length})
+                  </span>
+                ),
+              },
+              {
+                value: 'orders',
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <ListOrdered className="h-3.5 w-3.5" />
+                    Open Orders ({openOrders.length})
+                  </span>
+                ),
+              },
+              {
+                value: 'history',
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <History className="h-3.5 w-3.5" />
+                    Audit Log ({orderHistory.length})
+                  </span>
+                ),
+              },
+            ]}
+          />
 
           {subTab === 'orders' && openOrders.length > 0 && (
-            <button
-              onClick={() => void cancelAllOrders()}
-              className="flex items-center gap-1 rounded border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 px-2.5 py-1 text-xs font-medium text-rose-300 cursor-pointer"
+            <ConfirmButton
+              variant="danger"
+              size="xs"
+              confirmLabel={`Cancel ${openOrders.length} Orders?`}
+              onConfirm={() => cancelAllOrders()}
             >
               <XCircle className="h-3.5 w-3.5" />
               Cancel All Open
-            </button>
+            </ConfirmButton>
           )}
 
           {subTab === 'history' && orderHistory.length > 0 && (
-            <button
+            <Button
+              variant="secondary"
+              size="xs"
               onClick={() => void exportOrdersCsv()}
-              className="flex items-center gap-1 rounded border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 px-2.5 py-1 text-xs font-medium text-sky-300 cursor-pointer"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5 text-accent" />
               Export CSV
-            </button>
+            </Button>
           )}
         </div>
 
         {/* Consolidated Holdings Table */}
         {subTab === 'holdings' && (
           <div className="overflow-x-auto">
-            {consolidated.length === 0 ? (
-              <div className="p-8 text-center text-xs text-zinc-500">
-                No active holdings across accounts. Place a BUY order in the ticket on
-                the left to build multi-account positions.
-              </div>
+            {!initialLoaded ? (
+              <TableSkeleton rows={4} />
+            ) : consolidated.length === 0 ? (
+              <EmptyState
+                icon={<Layers className="h-5 w-5" />}
+                title="No Active Multi-Account Holdings"
+                description="Place a BUY order from the ticket on the left to build consolidated multi-account positions."
+              />
             ) : (
               <table className="w-full text-left text-xs font-mono tabular-nums">
-                <thead className="bg-[#0b0e14] text-zinc-400 border-b border-[#222938]">
+                <thead className="bg-surface-subtle text-[10px] uppercase tracking-wider text-ink-muted border-b border-border-hairline font-sans">
                   <tr>
-                    <th className="px-3 py-2">Ticker</th>
-                    <th className="px-3 py-2 text-right">Total Lots</th>
-                    <th className="px-3 py-2 text-right">Avg Price</th>
-                    <th className="px-3 py-2 text-right">Last</th>
-                    <th className="px-3 py-2 text-right">Unrealized P&L</th>
-                    <th className="px-3 py-2 text-right">Actions</th>
+                    <th className="px-4 py-2.5">Ticker &amp; Protection</th>
+                    <th className="px-3 py-2.5 text-right">Avail / Lots</th>
+                    <th className="px-3 py-2.5 text-right">Avg Price</th>
+                    <th className="px-3 py-2.5 text-right">Last</th>
+                    <th className="px-3 py-2.5 text-right">Unrealized P&amp;L</th>
+                    <th className="px-4 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1a202c]">
+                <tbody className="divide-y divide-border-hairline">
                   {consolidated.map((row) => {
                     const expanded = Boolean(expandedSymbols[row.symbol]);
                     const legAccIds = row.legs.map((l) => l.accountId);
+                    const prot = protectionBySymbol.get(row.symbol);
+                    const toggleExpand = () =>
+                      setExpandedSymbols((s) => ({
+                        ...s,
+                        [row.symbol]: !expanded,
+                      }));
+
                     return (
                       <Fragment key={row.symbol}>
-                        <tr className="bg-[#0d1016] hover:bg-[#131822]">
-                          <td className="px-3 py-2.5">
-                            <button
-                              onClick={() =>
-                                setExpandedSymbols((s) => ({
-                                  ...s,
-                                  [row.symbol]: !expanded,
-                                }))
-                              }
-                              className="flex items-center gap-1.5 font-bold text-zinc-100 cursor-pointer"
-                            >
+                        <tr className="bg-surface hover:bg-surface-elevated/70 transition-colors">
+                          <td
+                            onClick={toggleExpand}
+                            className="px-4 py-3 cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 flex-wrap">
                               {expanded ? (
-                                <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+                                <ChevronDown className="h-3.5 w-3.5 text-ink-muted shrink-0" />
                               ) : (
-                                <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
+                                <ChevronRight className="h-3.5 w-3.5 text-ink-muted shrink-0" />
                               )}
-                              <span>{row.symbol}</span>
-                              <span className="text-[10px] font-normal text-zinc-500">
+                              <span className="font-bold text-ink">
+                                {row.symbol}
+                              </span>
+                              <span className="text-[10px] font-normal text-ink-muted">
                                 ({row.legs.length} acc)
                               </span>
-                            </button>
-                          </td>
-                          <td className="px-3 py-2.5 text-right text-zinc-100">
-                            {row.totalAvailableLots}/{row.totalLots}
-                          </td>
-                          <td className="px-3 py-2.5 text-right text-zinc-300">
-                            {Math.round(row.weightedAvgPrice).toLocaleString('id-ID')}
-                          </td>
-                          <td className="px-3 py-2.5 text-right text-zinc-100">
-                            {row.lastPrice.toLocaleString('id-ID')}
+                              {prot && prot.armed > 0 ? (
+                                <Badge tone="buy">
+                                  <ShieldCheck className="h-2.5 w-2.5" />
+                                  TP/SL ×{prot.armed}
+                                </Badge>
+                              ) : prot && prot.paused > 0 ? (
+                                <Badge tone="warn">
+                                  <ShieldAlert className="h-2.5 w-2.5" />
+                                  PAUSED ×{prot.paused}
+                                </Badge>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openTpSlModal({
+                                      symbol: row.symbol,
+                                      accountIds: legAccIds,
+                                    });
+                                  }}
+                                  className="neo-raised rounded-full hover:border-buy/45 hover:text-buy px-2 py-0.5 text-[10px] font-sans font-medium text-ink-muted cursor-pointer transition-colors"
+                                >
+                                  + Add SL
+                                </button>
+                              )}
+                            </div>
                           </td>
                           <td
-                            className={`px-3 py-2.5 text-right ${
-                              row.totalUnrealizedPnlIdr >= 0
-                                ? 'text-emerald-400'
-                                : 'text-rose-400'
-                            }`}
+                            onClick={toggleExpand}
+                            className="px-3 py-3 text-right text-ink cursor-pointer"
                           >
-                            {row.totalUnrealizedPnlIdr >= 0 ? '+' : ''}
-                            {row.totalUnrealizedPnlIdr.toLocaleString('id-ID')} (
-                            {row.totalUnrealizedPnlPct.toFixed(2)}%)
+                            {row.totalAvailableLots}/{row.totalLots}
                           </td>
-                          <td className="px-3 py-2.5 text-right">
+                          <td
+                            onClick={toggleExpand}
+                            className="px-3 py-3 text-right text-ink-secondary cursor-pointer"
+                          >
+                            {formatNumber(row.weightedAvgPrice)}
+                          </td>
+                          <td
+                            onClick={toggleExpand}
+                            className="px-3 py-3 text-right text-ink cursor-pointer"
+                          >
+                            {formatNumber(row.lastPrice)}
+                          </td>
+                          <td
+                            onClick={toggleExpand}
+                            className={cn(
+                              'px-3 py-3 text-right font-semibold cursor-pointer',
+                              row.totalUnrealizedPnlIdr >= 0
+                                ? 'text-buy'
+                                : 'text-sell',
+                            )}
+                          >
+                            <div>{formatSignedIdr(row.totalUnrealizedPnlIdr)}</div>
+                            <div className="text-[10px] font-normal opacity-85">
+                              {formatSignedPct(row.totalUnrealizedPnlPct)}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right">
                             <div className="inline-flex items-center gap-1 font-sans">
-                              <button
-                                onClick={() => onSelectSymbol(row.symbol, 'BUY')}
-                                className="rounded bg-[#1a2230] hover:bg-[#232d40] px-2 py-1 text-[10px] text-zinc-200 cursor-pointer"
+                              <Button
+                                variant="secondary"
+                                size="xs"
+                                onClick={() =>
+                                  onSelectSymbol(row.symbol, 'BUY', row.lastPrice)
+                                }
                               >
                                 Load
-                              </button>
-                              <button
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="xs"
                                 onClick={() =>
                                   openTpSlModal({
                                     symbol: row.symbol,
                                     accountIds: legAccIds,
                                   })
                                 }
-                                title="Configure Hybrid/Native/Local TP & SL for all accounts holding this stock"
-                                className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 px-2 py-1 text-[10px] text-emerald-300 cursor-pointer"
+                                title="Configure Hybrid/Native/Local TP & SL"
+                                className="border-buy/30 text-buy hover:bg-buy/12"
                               >
                                 <ShieldCheck className="h-3 w-3" />
                                 TP/SL
-                              </button>
-                              <button
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="xs"
                                 onClick={() =>
                                   void moveSlToBreakeven({
                                     symbol: row.symbol,
@@ -343,12 +462,14 @@ export function PositionMatrix({
                                     extraTicks: 0,
                                   })
                                 }
-                                title="Move Stop Loss to fee-adjusted Breakeven across holding accounts"
-                                className="rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 px-2 py-1 text-[10px] text-sky-300 cursor-pointer"
+                                title="Move Stop Loss to fee-adjusted Breakeven"
+                                className="border-accent/30 text-accent hover:bg-accent/12"
                               >
                                 SL→BE
-                              </button>
-                              <button
+                              </Button>
+                              <Button
+                                variant="warning"
+                                size="xs"
                                 onClick={() =>
                                   void handleQuickSellPercent(
                                     row.symbol,
@@ -357,11 +478,12 @@ export function PositionMatrix({
                                     legAccIds,
                                   )
                                 }
-                                className="rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 px-2 py-1 text-[10px] text-amber-300 cursor-pointer"
                               >
-                                Sell 50%
-                              </button>
-                              <button
+                                50%
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="xs"
                                 onClick={() =>
                                   void handleQuickSellPercent(
                                     row.symbol,
@@ -370,54 +492,88 @@ export function PositionMatrix({
                                     legAccIds,
                                   )
                                 }
-                                className="rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 px-2 py-1 text-[10px] text-rose-300 cursor-pointer"
                               >
-                                Sell 100%
-                              </button>
-                              <button
-                                onClick={() =>
-                                  void previewPanicSell(row.symbol, legAccIds, 2)
-                                }
-                                title="Sweep best bid - 2 ticks across all accounts holding this ticker"
-                                className="inline-flex items-center gap-0.5 rounded bg-rose-600 hover:bg-rose-500 px-2 py-1 text-[10px] font-semibold text-white cursor-pointer"
-                              >
-                                <Flame className="h-3 w-3" />
-                                Panic
-                              </button>
+                                100%
+                              </Button>
+                              <span className="ml-0.5 pl-1.5 border-l border-border-hairline inline-flex">
+                                <Button
+                                  variant="sell"
+                                  size="xs"
+                                  onClick={() =>
+                                    void previewPanicSell(row.symbol, legAccIds, 2)
+                                  }
+                                  title="Sweep best bid - 2 ticks across all accounts holding this ticker"
+                                >
+                                  <Flame className="h-3 w-3" />
+                                  Panic
+                                </Button>
+                              </span>
                             </div>
                           </td>
                         </tr>
+
                         {expanded &&
                           row.legs.map((leg) => (
                             <tr
                               key={`${row.symbol}-${leg.accountId}`}
-                              className="bg-[#090b0f] text-[11px]"
+                              className="bg-surface-subtle/80 text-[11px]"
                             >
-                              <td className="pl-9 pr-3 py-1.5 font-sans text-zinc-400">
+                              <td className="pl-10 pr-3 py-2 font-sans text-ink-secondary">
                                 ↳ {leg.accountLabel}
                               </td>
-                              <td className="px-3 py-1.5 text-right text-zinc-300">
+                              <td className="px-3 py-2 text-right text-ink">
                                 {leg.availableLots}/{leg.totalLots}
                               </td>
-                              <td className="px-3 py-1.5 text-right text-zinc-400">
-                                {Math.round(leg.avgPrice).toLocaleString('id-ID')}
+                              <td className="px-3 py-2 text-right text-ink-muted">
+                                {formatNumber(leg.avgPrice)}
                               </td>
-                              <td className="px-3 py-1.5 text-right text-zinc-400">
-                                {leg.lastPrice.toLocaleString('id-ID')}
+                              <td className="px-3 py-2 text-right text-ink-muted">
+                                {formatNumber(leg.lastPrice)}
                               </td>
                               <td
-                                className={`px-3 py-1.5 text-right ${
+                                className={cn(
+                                  'px-3 py-2 text-right font-medium',
                                   leg.unrealizedPnlIdr >= 0
-                                    ? 'text-emerald-400'
-                                    : 'text-rose-400'
-                                }`}
+                                    ? 'text-buy'
+                                    : 'text-sell',
+                                )}
                               >
-                                {leg.unrealizedPnlIdr >= 0 ? '+' : ''}
-                                {leg.unrealizedPnlIdr.toLocaleString('id-ID')} (
-                                {leg.unrealizedPnlPct.toFixed(2)}%)
+                                {formatSignedIdr(leg.unrealizedPnlIdr)} (
+                                {formatSignedPct(leg.unrealizedPnlPct)})
                               </td>
-                              <td className="px-3 py-1.5 text-right text-zinc-500">
-                                Rp {leg.marketValueIdr.toLocaleString('id-ID')}
+                              <td className="px-4 py-2 text-right">
+                                <div className="inline-flex items-center gap-1.5 font-sans">
+                                  <span className="font-mono text-[10px] text-ink-muted mr-1">
+                                    {formatIdr(leg.marketValueIdr)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onSelectSymbol(
+                                        row.symbol,
+                                        'SELL',
+                                        leg.lastPrice,
+                                      )
+                                    }
+                                    className="neo-raised rounded-lg px-2 py-0.5 text-[10px] text-ink-secondary hover:text-ink cursor-pointer"
+                                  >
+                                    Load
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleQuickSellPercent(
+                                        row.symbol,
+                                        leg.lastPrice,
+                                        100,
+                                        [leg.accountId],
+                                      )
+                                    }
+                                    className="rounded-lg border border-sell/35 bg-sell/12 hover:bg-sell/20 px-2 py-0.5 text-[10px] font-medium text-sell cursor-pointer"
+                                  >
+                                    Sell 100%
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -434,109 +590,149 @@ export function PositionMatrix({
         {subTab === 'orders' && (
           <div className="overflow-x-auto">
             {openOrders.length === 0 ? (
-              <div className="p-8 text-center text-xs text-zinc-500">
-                No active open orders. Orders placed below best offer (BUY) or above
-                best bid (SELL) appear here for Amend / Cancel.
-              </div>
+              <EmptyState
+                icon={<ListOrdered className="h-5 w-5" />}
+                title="No Active Open Orders"
+                description="Limit orders resting below Best Offer (BUY) or above Best Bid (SELL) appear here for inline IDX-tick Amend or Cancel."
+              />
             ) : (
               <table className="w-full text-left text-xs font-mono tabular-nums">
-                <thead className="bg-[#0b0e14] text-zinc-400 border-b border-[#222938]">
+                <thead className="bg-surface-subtle text-[10px] uppercase tracking-wider text-ink-muted border-b border-border-hairline font-sans">
                   <tr>
-                    <th className="px-3 py-2">Account</th>
-                    <th className="px-3 py-2">Ticker</th>
-                    <th className="px-3 py-2">Side</th>
-                    <th className="px-3 py-2 text-right">Price</th>
-                    <th className="px-3 py-2 text-right">Lots</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2 text-right">Actions</th>
+                    <th className="px-4 py-2.5">Account</th>
+                    <th className="px-3 py-2.5">Ticker</th>
+                    <th className="px-3 py-2.5">Side</th>
+                    <th className="px-3 py-2.5 text-right">Price</th>
+                    <th className="px-3 py-2.5 text-right">Lots</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1a202c]">
+                <tbody className="divide-y divide-border-hairline">
                   {openOrders.map((ord) => {
                     const isAmending = amendingId === ord.orderId;
+                    const parsedAmendPrice = Math.max(1, Math.round(Number(amendPrice) || 0));
+                    const amendTickValid = isValidIdxPrice(parsedAmendPrice);
+
                     return (
-                      <tr key={ord.orderId} className="bg-[#0d1016]">
-                        <td className="px-3 py-2 font-sans text-zinc-200">
+                      <tr key={ord.orderId} className="bg-surface hover:bg-surface-elevated/60">
+                        <td className="px-4 py-3 font-sans font-medium text-ink">
                           {ord.accountLabel}
                         </td>
-                        <td className="px-3 py-2 font-bold text-zinc-100">
+                        <td className="px-3 py-3 font-bold text-ink">
                           {ord.symbol}
                         </td>
-                        <td className="px-3 py-2">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] ${
-                              ord.side === 'BUY'
-                                ? 'bg-emerald-500/15 text-emerald-300'
-                                : 'bg-rose-500/15 text-rose-300'
-                            }`}
-                          >
+                        <td className="px-3 py-3">
+                          <Badge tone={ord.side === 'BUY' ? 'buy' : 'sell'}>
                             {ord.side}
-                          </span>
+                          </Badge>
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-3 py-3 text-right">
                           {isAmending ? (
-                            <input
-                              type="number"
-                              value={amendPrice}
-                              onChange={(e) => setAmendPrice(e.target.value)}
-                              className="w-20 rounded border border-sky-500/50 bg-[#090b0f] px-1.5 py-0.5 text-right text-zinc-100"
-                            />
+                            <div className="inline-flex flex-col items-end gap-0.5">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAmendPrice(
+                                      String(stepIdxTick(parsedAmendPrice, -1)),
+                                    )
+                                  }
+                                  aria-label="Decrease amend price 1 tick"
+                                  className="neo-raised rounded-md p-1 text-ink-secondary hover:text-ink cursor-pointer"
+                                >
+                                  <ChevronDown className="h-3 w-3" />
+                                </button>
+                                <input
+                                  type="number"
+                                  value={amendPrice}
+                                  onChange={(e) => setAmendPrice(e.target.value)}
+                                  className="neo-well w-20 rounded-lg px-2 py-0.5 text-right text-ink focus:border-accent focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAmendPrice(
+                                      String(stepIdxTick(parsedAmendPrice, 1)),
+                                    )
+                                  }
+                                  aria-label="Increase amend price 1 tick"
+                                  className="neo-raised rounded-md p-1 text-ink-secondary hover:text-ink cursor-pointer"
+                                >
+                                  <ChevronUp className="h-3 w-3" />
+                                </button>
+                              </div>
+                              {!amendTickValid && (
+                                <span className="text-[9px] text-warn">
+                                  Snaps → {snapToIdxTick(parsedAmendPrice, 'nearest')}
+                                </span>
+                              )}
+                            </div>
                           ) : (
-                            ord.price.toLocaleString('id-ID')
+                            formatNumber(ord.price)
                           )}
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-3 py-3 text-right">
                           {isAmending ? (
                             <input
                               type="number"
+                              min="1"
                               value={amendLots}
                               onChange={(e) => setAmendLots(e.target.value)}
-                              className="w-16 rounded border border-sky-500/50 bg-[#090b0f] px-1.5 py-0.5 text-right text-zinc-100"
+                              className="neo-well w-16 rounded-lg px-2 py-0.5 text-right text-ink focus:border-accent focus:outline-none"
                             />
                           ) : (
                             `${ord.filledLots}/${ord.lots}`
                           )}
                         </td>
-                        <td className="px-3 py-2 text-amber-300 text-[10px]">
-                          {ord.status}
+                        <td className="px-3 py-3">
+                          <Badge tone="warn">{ord.status}</Badge>
                         </td>
-                        <td className="px-3 py-2 text-right font-sans">
+                        <td className="px-4 py-3 text-right font-sans">
                           {isAmending ? (
                             <div className="inline-flex gap-1">
-                              <button
+                              <Button
+                                variant="primary"
+                                size="xs"
                                 onClick={async () => {
+                                  const finalPrice = amendTickValid
+                                    ? parsedAmendPrice
+                                    : snapToIdxTick(parsedAmendPrice, 'nearest');
                                   await amendOrder(
                                     ord.accountId,
                                     ord.orderId,
-                                    Number(amendPrice),
-                                    Number(amendLots),
+                                    finalPrice,
+                                    Math.max(1, Math.floor(Number(amendLots) || ord.lots)),
                                   );
                                   setAmendingId(null);
                                 }}
-                                className="rounded bg-sky-600 px-2 py-0.5 text-[10px] text-white cursor-pointer"
                               >
                                 Save
-                              </button>
-                              <button
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="xs"
                                 onClick={() => setAmendingId(null)}
-                                className="rounded bg-[#1b2230] px-2 py-0.5 text-[10px] text-zinc-300 cursor-pointer"
                               >
                                 Cancel
-                              </button>
+                              </Button>
                             </div>
                           ) : (
                             <div className="inline-flex gap-1">
-                              <button
+                              <Button
+                                variant="secondary"
+                                size="xs"
                                 onClick={() => {
                                   setAmendingId(ord.orderId);
                                   setAmendPrice(String(ord.price));
                                   setAmendLots(String(ord.lots));
                                 }}
-                                className="rounded border border-[#2a3447] bg-[#171c26] hover:bg-[#1e2636] px-2 py-0.5 text-[10px] text-zinc-200 cursor-pointer"
                               >
                                 Amend
-                              </button>
-                              <button
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="xs"
                                 onClick={() =>
                                   void cancelOrder(
                                     ord.accountId,
@@ -544,10 +740,9 @@ export function PositionMatrix({
                                     ord.symbol,
                                   )
                                 }
-                                className="rounded border border-rose-500/30 bg-rose-500/15 hover:bg-rose-500/25 px-2 py-0.5 text-[10px] text-rose-300 cursor-pointer"
                               >
                                 Cancel
-                              </button>
+                              </Button>
                             </div>
                           )}
                         </td>
@@ -562,11 +757,13 @@ export function PositionMatrix({
 
         {/* Execution Audit Log Tab */}
         {subTab === 'history' && (
-          <div className="divide-y divide-[#1a202c] max-h-[460px] overflow-y-auto">
+          <div className="divide-y divide-border-hairline max-h-[480px] overflow-y-auto">
             {orderHistory.length === 0 ? (
-              <div className="p-8 text-center text-xs text-zinc-500">
-                No order batches recorded yet.
-              </div>
+              <EmptyState
+                icon={<History className="h-5 w-5" />}
+                title="No Order Batches Recorded Yet"
+                description="Every executed BUY/SELL fan-out batch and per-account fill latency is logged here."
+              />
             ) : (
               orderHistory.map((batch) => {
                 const expanded = Boolean(expandedBatches[batch.id]);
@@ -578,96 +775,83 @@ export function PositionMatrix({
                 ).length;
 
                 return (
-                  <div key={batch.id} className="bg-[#0d1016]">
+                  <div key={batch.id} className="bg-surface">
                     <button
+                      type="button"
                       onClick={() =>
                         setExpandedBatches((s) => ({
                           ...s,
                           [batch.id]: !expanded,
                         }))
                       }
-                      className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-[#131822] cursor-pointer"
+                      className="w-full px-4 py-3 flex items-center justify-between gap-2 text-xs hover:bg-surface-elevated/60 cursor-pointer transition-colors"
                     >
                       <div className="flex items-center gap-2 font-mono">
                         {expanded ? (
-                          <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+                          <ChevronDown className="h-3.5 w-3.5 text-ink-muted" />
                         ) : (
-                          <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
+                          <ChevronRight className="h-3.5 w-3.5 text-ink-muted" />
                         )}
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                            batch.side === 'BUY'
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-rose-500/15 text-rose-300'
-                          }`}
-                        >
+                        <Badge tone={batch.side === 'BUY' ? 'buy' : 'sell'}>
                           {batch.side}
+                        </Badge>
+                        <span className="font-bold text-ink">{batch.symbol}</span>
+                        <span className="text-ink-secondary">
+                          @ {formatIdr(batch.price)}
                         </span>
-                        <span className="font-bold text-zinc-100">
-                          {batch.symbol}
-                        </span>
-                        <span className="text-zinc-300">
-                          @ Rp {batch.price.toLocaleString('id-ID')}
-                        </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[9px] ${
-                            batch.dryRun
-                              ? 'bg-amber-500/15 text-amber-300'
-                              : 'bg-rose-500/20 text-rose-300'
-                          }`}
-                        >
+                        <Badge tone={batch.dryRun ? 'warn' : 'live'}>
                           {batch.dryRun ? 'DRY-RUN' : 'LIVE'}
-                        </span>
+                        </Badge>
                       </div>
 
-                      <div className="flex items-center gap-2 font-mono text-[11px]">
-                        <span className="text-emerald-400">{okCount} ok</span>
+                      <div className="flex items-center gap-2.5 font-mono text-[11px] tabular-nums">
+                        <span className="text-buy font-semibold">{okCount} ok</span>
                         {failCount > 0 && (
-                          <span className="text-rose-400">{failCount} fail</span>
+                          <span className="text-sell font-semibold">{failCount} fail</span>
                         )}
-                        <span className="text-zinc-500">
-                          {new Date(batch.createdAt).toLocaleTimeString()}
+                        <span className="text-ink-muted">
+                          {new Date(batch.createdAt).toLocaleTimeString('id-ID')}
                         </span>
                       </div>
                     </button>
 
                     {expanded && (
-                      <div className="border-t border-[#1a202c] bg-[#090b0f] px-4 py-2 space-y-1 text-[11px] font-mono">
+                      <div className="border-t border-border-hairline bg-surface-subtle px-5 py-2.5 space-y-1.5 text-[11px] font-mono">
                         {batch.legs.map((leg) => (
                           <div
                             key={leg.id}
-                            className="flex items-center justify-between gap-2 py-1"
+                            className="flex flex-wrap items-center justify-between gap-2 py-1"
                           >
-                            <span className="font-sans text-zinc-300">
+                            <span className="font-sans text-ink-secondary">
                               {leg.accountLabel}
                             </span>
-                            <div className="flex items-center gap-3">
-                              <span className="text-zinc-200">{leg.lots} lots</span>
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] ${
+                            <div className="flex items-center gap-2.5">
+                              <span className="text-ink">{leg.lots} lots</span>
+                              <Badge
+                                tone={
                                   leg.status === 'MATCHED'
-                                    ? 'bg-emerald-500/15 text-emerald-300'
+                                    ? 'buy'
                                     : leg.status === 'OPEN'
-                                      ? 'bg-sky-500/15 text-sky-300'
+                                      ? 'accent'
                                       : leg.status === 'FAILED'
-                                        ? 'bg-rose-500/15 text-rose-300'
-                                        : 'bg-zinc-800 text-zinc-400'
-                                }`}
+                                        ? 'sell'
+                                        : 'neutral'
+                                }
                               >
                                 {leg.status}
-                              </span>
+                              </Badge>
                               {leg.brokerOrderId && (
-                                <span className="text-zinc-500">
+                                <span className="text-ink-muted">
                                   #{leg.brokerOrderId}
                                 </span>
                               )}
                               {leg.latencyMs !== null && (
-                                <span className="text-zinc-500">
+                                <span className="text-ink-muted">
                                   {leg.latencyMs}ms
                                 </span>
                               )}
                               {leg.errorMessage && (
-                                <span className="text-rose-300 font-sans">
+                                <span className="text-sell font-sans">
                                   {leg.errorMessage}
                                 </span>
                               )}
@@ -682,7 +866,7 @@ export function PositionMatrix({
             )}
           </div>
         )}
-      </div>
+      </Panel>
     </div>
   );
 }

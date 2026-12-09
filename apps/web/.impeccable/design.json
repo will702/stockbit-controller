@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-09T17:18:00.000Z",
+  "title": "Design System: Stockbit Multi-Account Controller",
+  "extensions": {
+    "colorMeta": {
+      "canvas-light": {
+        "role": "neutral",
+        "displayName": "Anthropic Warm Alabaster",
+        "canonical": "#faf9f5",
+        "tonalRamp": ["#2d2c28", "#57554e", "#827e76", "#b2aea4", "#d6d3ca", "#ebe9e1", "#f2f0e8", "#faf9f5"]
+      },
+      "canvas-dark": {
+        "role": "neutral",
+        "displayName": "Smoked Warm Charcoal",
+        "canonical": "#111110",
+        "tonalRamp": ["#111110", "#171715", "#1c1c1a", "#252522", "#353531", "#5a5751", "#8d8980", "#f5f4f0"]
+      },
+      "stockbit-emerald": {
+        "role": "primary",
+        "displayName": "Stockbit Emerald",
+        "canonical": "#00ab6b",
+        "tonalRamp": ["#042f1e", "#064e33", "#046c47", "#008a56", "#00ab6b", "#34d399", "#a7f3d0", "#ebf8f3"]
+      },
+      "stockbit-crimson": {
+        "role": "secondary",
+        "displayName": "Stockbit Crimson",
+        "canonical": "#ee4a49",
+        "tonalRamp": ["#450a0a", "#7f1d1d", "#b91c1c", "#d93837", "#ee4a49", "#f87171", "#fecaca", "#fdeded"]
+      },
+      "amber-dryrun": {
+        "role": "tertiary",
+        "displayName": "Safety Amber",
+        "canonical": "#f5931b",
+        "tonalRamp": ["#451a03", "#78350f", "#b46105", "#d97706", "#f5931b", "#fbbf24", "#fde68a", "#fef4e8"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "KPI & Quote Display",
+        "purpose": "Portfolio totals, Unrealized P&L, and live ticker lastPrice."
+      },
+      "headline": {
+        "displayName": "Workspace & Panel Title",
+        "purpose": "TopBar titles, PanelHeader headings, and modal headers."
+      },
+      "body": {
+        "displayName": "Control & Table Copy",
+        "purpose": "Form labels, instructions, and table account names."
+      },
+      "mono-data": {
+        "displayName": "Tabular Numerals",
+        "purpose": "Orderbook prices/lots, WIB clock, fees, and IDR totals."
+      }
+    },
+    "shadows": [
+      {
+        "name": "glass-capsule",
+        "value": "inset 0 1px 0 rgba(255,255,255,0.92), 0 10px 30px -10px rgba(28,25,23,0.14)",
+        "purpose": "Floating Liquid Glass Dynamic Island capsule, dialogs, and toast overlays."
+      },
+      {
+        "name": "neo-panel",
+        "value": "inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 3px rgba(28,25,23,0.05)",
+        "purpose": "Opaque content cards holding orderbooks and portfolio tables."
+      },
+      {
+        "name": "neo-well",
+        "value": "inset 0 1px 2px rgba(28,25,23,0.07), 0 1px 0 rgba(255,255,255,0.85)",
+        "purpose": "Recessed track for inputs, segmented switches, and depth frames."
+      },
+      {
+        "name": "neo-raised",
+        "value": "inset 0 1px 0 rgba(255,255,255,0.95), 0 1px 2px rgba(28,25,23,0.08)",
+        "purpose": "Tactile keycaps, secondary buttons, and active segmented thumbs."
+      }
+    ],
+    "motion": [
+      {
+        "name": "spring-tactile",
+        "value": "type: spring, bounce: 0, duration: 0.28–0.32",
+        "purpose": "Critically damped Apple-style spring for active nav pills, BUY/SELL toggle, and Dynamic Island morphs."
+      },
+      {
+        "name": "ease-snappy",
+        "value": "cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "150–180ms transitions for pointer-down feedback, modal entry, and rail collapse."
+      }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Buy Primary Button",
+      "kind": "button",
+      "refersTo": "button-buy",
+      "description": "Stockbit Emerald tactile action button with specular top rim and pointer-down depression.",
+      "html": "<button class=\"ds-btn-buy\" type=\"button\">Preview BUY Fan-Out</button>",
+      "css": ".ds-btn-buy { display:inline-flex; align-items:center; justify-content:center; border-radius:12px; border:1px solid rgba(0,138,86,0.4); background:#00ab6b; color:#ffffff; padding:9px 16px; font:600 12px/1 -apple-system,BlinkMacSystemFont,'Plus Jakarta Sans',sans-serif; box-shadow:inset 0 1px 0 rgba(255,255,255,0.28), 0 2px 10px -2px rgba(0,171,107,0.38); cursor:pointer; transition:transform 150ms cubic-bezier(0.23,1,0.32,1), filter 150ms; } .ds-btn-buy:hover { filter:brightness(1.05); } .ds-btn-buy:active { transform:scale(0.97); } .ds-btn-buy:focus-visible { outline:2px solid #1d4ed8; outline-offset:2px; }"
+    },
+    {
+      "name": "Tactile Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Neomorphic raised neutral control that depresses on press.",
+      "html": "<button class=\"ds-btn-sec\" type=\"button\">Sync RDN</button>",
+      "css": ".ds-btn-sec { display:inline-flex; align-items:center; justify-content:center; border-radius:12px; border:1px solid rgba(28,25,23,0.085); background:#ffffff; color:#5a5751; padding:7px 12px; font:500 12px/1 -apple-system,BlinkMacSystemFont,'Plus Jakarta Sans',sans-serif; box-shadow:inset 0 1px 0 rgba(255,255,255,0.95), 0 1px 2px rgba(28,25,23,0.08); cursor:pointer; transition:transform 150ms cubic-bezier(0.23,1,0.32,1), color 150ms; } .ds-btn-sec:hover { color:#1f1e1c; border-color:rgba(28,25,23,0.16); } .ds-btn-sec:active { transform:scale(0.97); box-shadow:inset 0 1px 2px rgba(28,25,23,0.14); } .ds-btn-sec:focus-visible { outline:2px solid #1d4ed8; outline-offset:2px; }"
+    },
+    {
+      "name": "Recessed Well Input",
+      "kind": "input",
+      "refersTo": "input-well",
+      "description": "Neomorphic recessed well input for ticker symbols, limit prices, and sizing amounts.",
+      "html": "<input class=\"ds-input\" type=\"text\" value=\"BBCA\" aria-label=\"Ticker\" />",
+      "css": ".ds-input { width:160px; border-radius:12px; border:1px solid rgba(28,25,23,0.085); background:#f2f0e8; color:#1f1e1c; padding:7px 12px; font:600 12px/1.4 'JetBrains Mono',monospace; box-shadow:inset 0 1px 2px rgba(28,25,23,0.07), 0 1px 0 rgba(255,255,255,0.85); transition:border-color 150ms, background-color 150ms; } .ds-input:focus { outline:none; border-color:#1d4ed8; background:#ffffff; box-shadow:0 0 0 3px rgba(29,78,216,0.15); }"
+    },
+    {
+      "name": "Dynamic Island Safety Capsule",
+      "kind": "custom",
+      "description": "Floating Apple Liquid Glass pill housing DRY-RUN/LIVE mode, Kill Switch, and IDX WIB session state.",
+      "html": "<div class=\"ds-island\"><span class=\"ds-dry\">DRY-RUN</span><span class=\"ds-kill\">KILL SWITCH</span><span class=\"ds-clk\">09:30 WIB · OPEN</span></div>",
+      "css": ".ds-island { display:inline-flex; align-items:center; gap:6px; padding:4px 8px; border-radius:9999px; background:rgba(255,255,255,0.82); backdrop-filter:blur(24px); border:1px solid rgba(28,25,23,0.09); box-shadow:inset 0 1px 0 rgba(255,255,255,0.92), 0 10px 30px -10px rgba(28,25,23,0.14); font:600 11px/1 'JetBrains Mono',monospace; } .ds-dry { padding:5px 10px; border-radius:9999px; background:rgba(180,97,5,0.12); color:#b46105; } .ds-kill { padding:5px 10px; border-radius:9999px; background:rgba(217,56,55,0.12); color:#d93837; } .ds-clk { padding:4px 6px; color:#1f1e1c; }"
+    },
+    {
+      "name": "Portfolio Metric Panel",
+      "kind": "card",
+      "refersTo": "card-panel",
+      "description": "Opaque neomorphic card with crisp hairline border and top specular bevel for financial metrics.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-lbl\">Unrealized P&amp;L</div><div class=\"ds-card-val\">+Rp 12.450.000</div></div>",
+      "css": ".ds-card { width:220px; border-radius:16px; border:1px solid rgba(28,25,23,0.085); background:#ffffff; padding:16px; box-shadow:inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 3px rgba(28,25,23,0.05); font-family:-apple-system,BlinkMacSystemFont,'Plus Jakarta Sans',sans-serif; } .ds-card-lbl { font-size:11px; font-weight:500; color:#76726a; } .ds-card-val { margin-top:6px; font:700 18px/1.2 'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; letter-spacing:-0.025em; color:#008a56; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Calibrated Porcelain & Smoked Liquid Glass",
+    "overview": "Stockbit Multi-Account Controller balances calm editorial clarity with surgical trading precision. Inspired by Anthropic's warm neutral grounds, ClickUp's structured collapsible navigation, Apple's Liquid Glass structural chrome and critically-damped fluid springs, tactile modern neomorphism for interactive wells/keycaps, and Stockbit's authentic emerald-and-crimson trading signals, the workstation adapts effortlessly between sunlit daylight trading (#faf9f5) and low-light evening monitoring (#111110) via native CSS light-dark() tokens.",
+    "keyCharacteristics": [
+      "Dual-Theme Native Cascade following OS prefers-color-scheme with instant Light/System/Dark switcher.",
+      "Role-Separated Materials reserving translucent Liquid Glass for floating chrome and solid cards for data.",
+      "Hardware-Like Safety Signposting inside the centered Dynamic Island Safety Capsule."
+    ],
+    "rules": [
+      {
+        "name": "The Strict Semantic Color Rule",
+        "body": "Emerald, Crimson, and Amber never decorate idle chrome—their presence always denotes market direction, capital state, or execution risk.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Glass-on-Glass Rule",
+        "body": "Never layer translucent backdrop-filter chrome on top of another translucent surface or behind tabular numeric data.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do use .neo-panel opaque surfaces for all numeric tables, orderbooks, and KPI metrics to preserve >= 7:1 legibility.",
+      "Do preserve tabular-nums and monospace fonts for prices, lots, P&L percentages, spreads, and timestamps.",
+      "Do respect prefers-reduced-motion and prefers-reduced-transparency in all custom animations and glass layers.",
+      "Do enforce 2-step confirmation (ConfirmButton) or typed confirmation (ENABLE LIVE TRADING) on destructive or real-money actions."
+    ],
+    "donts": [
+      "Don't stack translucent .glass-capsule panels on top of .glass-rail or use backdrop-filter behind dense data tables.",
+      "Don't use text-white on neutral or subtle surfaces—reserve white text strictly for solid bg-buy-solid, bg-sell, and bg-accent fills.",
+      "Don't hardcode class=\"dark\" or bypass <meta name=\"color-scheme\"> / light-dark() tokens when adding new UI."
+    ]
+  }
+}

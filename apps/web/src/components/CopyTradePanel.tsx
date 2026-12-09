@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Crown,
   FlaskConical,
   Save,
@@ -15,7 +17,21 @@ import type {
   CopyTradeProposal,
   CopyTradeRuleRecord,
 } from '@stockbit-controller/shared';
+import { cn } from '../lib/cn';
+import { formatIdr } from '../lib/format';
 import { useControllerStore } from '../stores/useControllerStore';
+import { Badge, StatusDot } from './ui/Badge';
+import { Button } from './ui/Button';
+import { ConfirmButton } from './ui/ConfirmButton';
+import { EmptyState } from './ui/EmptyState';
+import {
+  INPUT_CLASS,
+  INPUT_SURFACE,
+  Panel,
+  PanelHeader,
+  SELECT_CLASS,
+  SELECT_SURFACE,
+} from './ui/Panel';
 
 function ProposalCard({
   proposal,
@@ -29,8 +45,15 @@ function ProposalCard({
   busy: boolean;
 }) {
   const [secondsLeft, setSecondsLeft] = useState(15);
+  const [totalSec, setTotalSec] = useState(15);
 
   useEffect(() => {
+    const initTotal = Math.max(
+      1,
+      Math.ceil((new Date(proposal.expiresAt).getTime() - Date.now()) / 1000),
+    );
+    setTotalSec(initTotal);
+
     const update = () => {
       const rem = Math.max(
         0,
@@ -45,34 +68,45 @@ function ProposalCard({
 
   const ev = proposal.masterEvent;
   const eligibleLegs = proposal.legs.filter((l) => l.eligible);
+  const ttlRatio = Math.max(0, Math.min(1, secondsLeft / totalSec));
 
   return (
-    <div className="rounded-lg border border-sky-500/40 bg-[#101824] p-3.5 space-y-2.5">
+    <div className="neo-panel relative overflow-hidden rounded-2xl border-accent/35 p-4 space-y-3">
+      <div
+        className="absolute inset-x-0 top-0 h-1 bg-accent origin-left transition-transform duration-500 ease-linear"
+        style={{ transform: `scaleX(${ttlRatio})` }}
+      />
+
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 font-mono text-xs">
-          <span
-            className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+        <div className="flex items-center gap-2 font-mono text-xs flex-wrap">
+          <Badge
+            tone={
               ev.eventType === 'BUY'
-                ? 'bg-emerald-500/20 text-emerald-300'
+                ? 'buy'
                 : ev.eventType === 'SELL'
-                  ? 'bg-rose-500/20 text-rose-300'
-                  : 'bg-amber-500/20 text-amber-300'
-            }`}
+                  ? 'sell'
+                  : 'warn'
+            }
           >
             MASTER {ev.eventType}
-          </span>
-          <span className="font-bold text-zinc-100">{ev.symbol}</span>
+          </Badge>
+          <span className="font-bold text-ink">{ev.symbol}</span>
           {ev.eventType !== 'CANCEL' && (
-            <span className="text-zinc-300">
-              {ev.lots} lots @ Rp {ev.price.toLocaleString('id-ID')}
+            <span className="text-ink-secondary">
+              {ev.lots} lots @ {formatIdr(ev.price)}
             </span>
           )}
-          <span className="text-[10px] text-zinc-400">
+          <span className="text-[10px] text-ink-muted">
             from {ev.masterAccountLabel} ({ev.source})
           </span>
         </div>
 
-        <span className="font-mono text-[11px] text-amber-300 tabular-nums">
+        <span
+          className={cn(
+            'font-mono text-[11px] tabular-nums font-semibold',
+            secondsLeft <= 5 ? 'text-sell' : 'text-warn',
+          )}
+        >
           {secondsLeft}s TTL
         </span>
       </div>
@@ -81,11 +115,12 @@ function ProposalCard({
         {proposal.legs.map((leg) => (
           <span
             key={leg.followerAccountId}
-            className={`rounded border px-2 py-0.5 ${
+            className={cn(
+              'rounded-full border px-2.5 py-0.5',
               leg.eligible
-                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
-                : 'border-[#273042] bg-[#0b0e14] text-zinc-500'
-            }`}
+                ? 'border-buy/30 bg-buy/12 text-buy'
+                : 'border-border-hairline bg-surface-subtle text-ink-muted',
+            )}
           >
             {leg.followerAccountLabel}:{' '}
             {leg.eligible ? `${leg.lots} lots` : leg.skipReason ?? 'Skipped'}
@@ -94,27 +129,32 @@ function ProposalCard({
       </div>
 
       <div className="flex justify-end gap-2">
-        <button
-          onClick={onReject}
-          className="flex items-center gap-1 rounded border border-[#2a3447] bg-[#171c26] hover:bg-rose-500/20 hover:text-rose-300 px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
-        >
+        <Button variant="secondary" size="sm" onClick={onReject}>
           <X className="h-3.5 w-3.5" />
           Reject
-        </button>
-        <button
-          disabled={busy || secondsLeft <= 0 || eligibleLegs.length === 0}
+        </Button>
+        <Button
+          variant="buy"
+          size="sm"
+          loading={busy}
+          disabled={secondsLeft <= 0 || eligibleLegs.length === 0}
           onClick={onApprove}
-          className="flex items-center gap-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
         >
           <Check className="h-3.5 w-3.5" />
           {busy
-            ? 'Mirroring...'
+            ? 'Mirroring…'
             : `Approve & Mirror (${eligibleLegs.length} accs)`}
-        </button>
+        </Button>
       </div>
     </div>
   );
 }
+
+const parseTickers = (raw: string) =>
+  raw
+    .split(',')
+    .map((s) => s.trim().toUpperCase())
+    .filter((s) => /^[A-Z0-9-]{2,10}$/.test(s));
 
 function FollowerRuleRow({
   master,
@@ -150,7 +190,9 @@ function FollowerRuleRow({
     existingRule?.sizingStrategy ?? 'PROPORTIONAL_RDN_RATIO',
   );
   const [ratio, setRatio] = useState(String(existingRule?.ratio ?? 1));
-  const [mirrorBuys, setMirrorBuys] = useState(existingRule?.mirrorBuys ?? true);
+  const [mirrorBuys, setMirrorBuys] = useState(
+    existingRule?.mirrorBuys ?? true,
+  );
   const [mirrorSells, setMirrorSells] = useState(
     existingRule?.mirrorSells ?? true,
   );
@@ -182,11 +224,44 @@ function FollowerRuleRow({
     setBlockText(existingRule.symbolBlocklist.join(', '));
   }, [existingRule]);
 
-  const parseTickers = (raw: string) =>
-    raw
-      .split(',')
-      .map((s) => s.trim().toUpperCase())
-      .filter((s) => /^[A-Z0-9-]{2,10}$/.test(s));
+  const isDirty = useMemo(() => {
+    const baseEnabled = existingRule?.enabled ?? false;
+    const baseMode = existingRule?.mode ?? 'CONFIRM_QUEUE';
+    const baseStrategy =
+      existingRule?.sizingStrategy ?? 'PROPORTIONAL_RDN_RATIO';
+    const baseRatio = existingRule?.ratio ?? 1;
+    const baseBuys = existingRule?.mirrorBuys ?? true;
+    const baseSells = existingRule?.mirrorSells ?? true;
+    const baseCancels = existingRule?.mirrorCancels ?? true;
+    const baseAo = existingRule?.mirrorAutoOrders ?? false;
+    const baseAllow = (existingRule?.symbolAllowlist ?? []).join(',');
+    const baseBlock = (existingRule?.symbolBlocklist ?? []).join(',');
+
+    return (
+      enabled !== baseEnabled ||
+      mode !== baseMode ||
+      sizingStrategy !== baseStrategy ||
+      Number(ratio || 1) !== baseRatio ||
+      mirrorBuys !== baseBuys ||
+      mirrorSells !== baseSells ||
+      mirrorCancels !== baseCancels ||
+      mirrorAutoOrders !== baseAo ||
+      parseTickers(allowText).join(',') !== baseAllow ||
+      parseTickers(blockText).join(',') !== baseBlock
+    );
+  }, [
+    existingRule,
+    enabled,
+    mode,
+    sizingStrategy,
+    ratio,
+    mirrorBuys,
+    mirrorSells,
+    mirrorCancels,
+    mirrorAutoOrders,
+    allowText,
+    blockText,
+  ]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -210,24 +285,50 @@ function FollowerRuleRow({
     }
   };
 
+  const eventToggles = [
+    { label: 'BUY', active: mirrorBuys, toggle: () => setMirrorBuys((v) => !v) },
+    { label: 'SELL', active: mirrorSells, toggle: () => setMirrorSells((v) => !v) },
+    {
+      label: 'CANCEL',
+      active: mirrorCancels,
+      toggle: () => setMirrorCancels((v) => !v),
+    },
+    {
+      label: 'AO',
+      active: mirrorAutoOrders,
+      toggle: () => setMirrorAutoOrders((v) => !v),
+    },
+  ];
+
   return (
-    <tr className="bg-[#0d1016] text-xs">
-      <td className="px-3 py-2.5">
-        <label className="flex items-center gap-2 cursor-pointer font-medium text-zinc-100">
+    <tr
+      className={cn(
+        'text-xs transition-colors',
+        isDirty ? 'bg-warn/8' : 'bg-surface hover:bg-surface-elevated/60',
+      )}
+    >
+      <td className="px-3.5 py-2.5">
+        <label className="flex items-center gap-2 cursor-pointer font-medium text-ink">
           <input
             type="checkbox"
             checked={enabled}
             onChange={(e) => setEnabled(e.target.checked)}
-            className="accent-emerald-500"
+            className="accent-buy"
           />
           <span>{follower.label}</span>
+          {isDirty && (
+            <Badge tone="warn" className="text-[9px]">
+              Unsaved
+            </Badge>
+          )}
         </label>
       </td>
       <td className="px-2 py-2.5">
         <select
+          aria-label={`Execution mode for ${follower.label}`}
           value={mode}
           onChange={(e) => setMode(e.target.value as CopyTradeMode)}
-          className="rounded border border-[#273042] bg-[#090b0f] px-2 py-1 text-[11px] text-zinc-100"
+          className={cn(SELECT_CLASS, 'text-[11px] py-1')}
         >
           <option value="CONFIRM_QUEUE">Confirm Queue (15s)</option>
           <option value="AUTO_MIRROR">Auto-Mirror</option>
@@ -235,11 +336,12 @@ function FollowerRuleRow({
       </td>
       <td className="px-2 py-2.5">
         <select
+          aria-label={`Sizing strategy for ${follower.label}`}
           value={sizingStrategy}
           onChange={(e) =>
             setSizingStrategy(e.target.value as CopySizingStrategy)
           }
-          className="rounded border border-[#273042] bg-[#090b0f] px-2 py-1 text-[11px] text-zinc-100"
+          className={cn(SELECT_CLASS, 'text-[11px] py-1')}
         >
           <option value="PROPORTIONAL_RDN_RATIO">Proportional RDN</option>
           <option value="MULTIPLIER">Lot Multiplier</option>
@@ -250,52 +352,35 @@ function FollowerRuleRow({
       <td className="px-2 py-2.5">
         <input
           type="number"
+          aria-label={`Ratio for ${follower.label}`}
           step="0.1"
           min="0.05"
           max="20"
           value={ratio}
           onChange={(e) => setRatio(e.target.value)}
-          className="w-16 rounded border border-[#273042] bg-[#090b0f] px-2 py-1 font-mono text-[11px] text-zinc-100 text-right"
+          className={cn(
+            INPUT_SURFACE,
+            'w-16 font-mono text-[11px] text-right py-1',
+          )}
         />
       </td>
       <td className="px-2 py-2.5">
-        <div className="flex flex-wrap gap-2 text-[11px] text-zinc-300">
-          <label className="flex items-center gap-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={mirrorBuys}
-              onChange={(e) => setMirrorBuys(e.target.checked)}
-              className="accent-sky-500"
-            />
-            Buy
-          </label>
-          <label className="flex items-center gap-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={mirrorSells}
-              onChange={(e) => setMirrorSells(e.target.checked)}
-              className="accent-sky-500"
-            />
-            Sell
-          </label>
-          <label className="flex items-center gap-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={mirrorCancels}
-              onChange={(e) => setMirrorCancels(e.target.checked)}
-              className="accent-sky-500"
-            />
-            Cancel
-          </label>
-          <label className="flex items-center gap-1 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={mirrorAutoOrders}
-              onChange={(e) => setMirrorAutoOrders(e.target.checked)}
-              className="accent-sky-500"
-            />
-            Auto-Order
-          </label>
+        <div className="flex flex-wrap gap-1">
+          {eventToggles.map((ev) => (
+            <button
+              key={ev.label}
+              type="button"
+              onClick={ev.toggle}
+              className={cn(
+                'rounded-lg border px-2 py-0.5 text-[10px] font-mono font-semibold cursor-pointer transition-all active:scale-[0.97]',
+                ev.active
+                  ? 'border-accent/45 bg-accent/15 text-accent'
+                  : 'neo-raised text-ink-muted hover:text-ink-secondary',
+              )}
+            >
+              {ev.label}
+            </button>
+          ))}
         </div>
       </td>
       <td className="px-2 py-2.5">
@@ -304,36 +389,40 @@ function FollowerRuleRow({
             type="text"
             value={allowText}
             onChange={(e) => setAllowText(e.target.value)}
-            placeholder="Allow: BBCA, BBRI"
-            className="w-28 rounded border border-[#273042] bg-[#090b0f] px-2 py-1 font-mono text-[10px] text-zinc-200 uppercase"
+            placeholder="Allow: BBCA"
+            className={cn(INPUT_SURFACE, 'w-28 font-mono text-[10px] uppercase py-1')}
           />
           <input
             type="text"
             value={blockText}
             onChange={(e) => setBlockText(e.target.value)}
             placeholder="Block: GOTO"
-            className="w-28 rounded border border-[#273042] bg-[#090b0f] px-2 py-1 font-mono text-[10px] text-zinc-200 uppercase"
+            className={cn(INPUT_SURFACE, 'w-28 font-mono text-[10px] uppercase py-1')}
           />
         </div>
       </td>
-      <td className="px-3 py-2.5 text-right">
+      <td className="px-3.5 py-2.5 text-right">
         <div className="inline-flex items-center gap-1">
-          <button
+          <Button
+            variant={isDirty ? 'primary' : 'secondary'}
+            size="xs"
+            loading={saving}
             onClick={() => void handleSave()}
-            disabled={saving}
-            className="flex items-center gap-1 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
           >
             <Save className="h-3 w-3" />
-            Save
-          </button>
+            {isDirty ? 'Save' : existingRule ? 'Saved' : 'Save'}
+          </Button>
           {existingRule && (
-            <button
-              onClick={() => void onDelete(existingRule.id)}
+            <ConfirmButton
+              iconOnly
+              size="xs"
+              variant="neutral"
+              confirmLabel="Reset?"
               title="Reset / Remove Rule"
-              className="rounded border border-[#2a3447] bg-[#171c26] hover:text-rose-400 p-1 text-zinc-400 cursor-pointer"
+              onConfirm={() => onDelete(existingRule.id)}
             >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+              <Trash2 className="h-3 w-3" />
+            </ConfirmButton>
           )}
         </div>
       </td>
@@ -341,6 +430,7 @@ function FollowerRuleRow({
   );
 }
 
+/** Master-to-follower copy-trade desk with approval queue, dirty-tracked rule matrix, and collapsible simulator. */
 export function CopyTradePanel() {
   const accounts = useControllerStore((s) => s.accounts);
   const system = useControllerStore((s) => s.system);
@@ -355,6 +445,7 @@ export function CopyTradePanel() {
   const rejectCopyProposal = useControllerStore((s) => s.rejectCopyProposal);
   const simulateMasterEvent = useControllerStore((s) => s.simulateMasterEvent);
 
+  const [showSim, setShowSim] = useState(false);
   const [simType, setSimType] = useState<'BUY' | 'SELL' | 'CANCEL'>('BUY');
   const [simSymbol, setSimSymbol] = useState('BBCA');
   const [simPrice, setSimPrice] = useState('9700');
@@ -377,6 +468,10 @@ export function CopyTradePanel() {
     return map;
   }, [copyTradeRules, master]);
 
+  const activeFollowersCount = followers.filter(
+    (f) => ruleByFollower.get(f.id)?.enabled,
+  ).length;
+
   const handleSimulate = async (e: FormEvent) => {
     e.preventDefault();
     await simulateMasterEvent({
@@ -391,23 +486,44 @@ export function CopyTradePanel() {
 
   return (
     <div className="space-y-4">
-      {/* Master Header & Dry-Run Simulator */}
-      <div className="rounded-lg border border-[#222938] bg-[#11151c] p-3.5 space-y-3">
+      {/* Master Header & Collapsible Dry-Run Simulator */}
+      <Panel className="p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-xs">
-            <Crown className="h-4 w-4 text-sky-400" />
+          <div className="flex items-center gap-3 text-xs">
+            <div className="neo-well h-10 w-10 rounded-xl flex items-center justify-center text-accent shrink-0">
+              <Crown className="h-4 w-4" />
+            </div>
             <div>
-              <div className="font-semibold text-zinc-100">
-                Master Source:{' '}
+              <div className="flex items-center gap-2 flex-wrap font-semibold text-ink">
+                <span>Master Source:</span>
                 {master ? (
-                  <span className="text-sky-300 font-mono">
-                    {master.label} ({master.runtime.authState})
-                  </span>
+                  <>
+                    <span className="text-accent font-mono">{master.label}</span>
+                    <Badge
+                      tone={
+                        master.runtime.authState === 'TRADING_READY'
+                          ? 'buy'
+                          : 'neutral'
+                      }
+                    >
+                      <StatusDot
+                        tone={
+                          master.runtime.authState === 'TRADING_READY'
+                            ? 'ready'
+                            : 'muted'
+                        }
+                      />
+                      {master.runtime.authState}
+                    </Badge>
+                    <Badge tone="neutral">
+                      {activeFollowersCount}/{followers.length} followers active
+                    </Badge>
+                  </>
                 ) : (
-                  <span className="text-amber-300">No Master Account Designated</span>
+                  <Badge tone="warn">No Master Account Designated</Badge>
                 )}
               </div>
-              <div className="text-[11px] text-zinc-400">
+              <div className="text-[11px] text-ink-muted mt-0.5">
                 Passively observes confirmed 2xx Carina writes placed manually in
                 Master Chrome (ignoring controller-origin batches to prevent echo
                 loops).
@@ -415,32 +531,51 @@ export function CopyTradePanel() {
             </div>
           </div>
 
-          {!master && (
-            <button
-              onClick={() => setActiveTab('accounts')}
-              className="rounded bg-sky-600 hover:bg-sky-500 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
-            >
-              Designate Master in Accounts
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {master && isDryRun && (
+              <Button
+                variant="warning"
+                size="sm"
+                onClick={() => setShowSim((v) => !v)}
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                Dry-Run Simulator
+                {showSim ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </Button>
+            )}
+            {!master && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setActiveTab('accounts')}
+              >
+                Designate Master in Accounts
+              </Button>
+            )}
+          </div>
         </div>
 
-        {/* Dry-Run Simulator Bar */}
-        {master && isDryRun && (
+        {/* Collapsible Dry-Run Simulator Bar */}
+        {master && isDryRun && showSim && (
           <form
             onSubmit={handleSimulate}
-            className="rounded border border-[#222938] bg-[#0b0e14] p-2.5 flex flex-wrap items-center gap-2 text-xs"
+            className="neo-well rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs"
           >
-            <span className="flex items-center gap-1 text-[11px] font-mono text-amber-300 mr-1">
+            <span className="flex items-center gap-1 text-[11px] font-mono text-warn mr-1">
               <FlaskConical className="h-3.5 w-3.5" />
-              Dry-Run Master Simulator:
+              Simulate Master Trade:
             </span>
             <select
+              aria-label="Simulated event type"
               value={simType}
               onChange={(e) =>
                 setSimType(e.target.value as 'BUY' | 'SELL' | 'CANCEL')
               }
-              className="rounded border border-[#273042] bg-[#11151c] px-2 py-1 text-zinc-100"
+              className={cn(SELECT_SURFACE, 'w-24 py-1')}
             >
               <option value="BUY">BUY</option>
               <option value="SELL">SELL</option>
@@ -450,47 +585,48 @@ export function CopyTradePanel() {
               type="text"
               value={simSymbol}
               onChange={(e) => setSimSymbol(e.target.value.toUpperCase())}
-              className="w-20 rounded border border-[#273042] bg-[#11151c] px-2 py-1 font-mono uppercase text-zinc-100"
+              className={cn(INPUT_SURFACE, 'w-20 font-mono uppercase py-1')}
               placeholder="BBCA"
             />
             <input
               type="number"
               value={simPrice}
               onChange={(e) => setSimPrice(e.target.value)}
-              className="w-24 rounded border border-[#273042] bg-[#11151c] px-2 py-1 font-mono text-zinc-100"
+              className={cn(INPUT_SURFACE, 'w-24 font-mono py-1')}
               placeholder="Price"
             />
             <input
               type="number"
               value={simLots}
               onChange={(e) => setSimLots(e.target.value)}
-              className="w-16 rounded border border-[#273042] bg-[#11151c] px-2 py-1 font-mono text-zinc-100"
+              className={cn(INPUT_SURFACE, 'w-16 font-mono py-1')}
               placeholder="Lots"
             />
-            <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+            <label className="flex items-center gap-1.5 text-[11px] text-ink-secondary cursor-pointer">
               <input
                 type="checkbox"
                 checked={simExecMaster}
                 onChange={(e) => setSimExecMaster(e.target.checked)}
-                className="accent-sky-500"
+                className="accent-accent"
               />
               Fill on Master too
             </label>
-            <button
+            <Button
               type="submit"
-              disabled={Boolean(busyIds['simulate-master'])}
-              className="rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-40 px-3 py-1 font-semibold text-white cursor-pointer"
+              variant="warning"
+              size="xs"
+              loading={Boolean(busyIds['simulate-master'])}
             >
-              {busyIds['simulate-master'] ? 'Simulating...' : 'Simulate Event'}
-            </button>
+              {busyIds['simulate-master'] ? 'Simulating…' : 'Simulate Event'}
+            </Button>
           </form>
         )}
-      </div>
+      </Panel>
 
       {/* Pending Mirror Approval Queue */}
       {pendingProposals.length > 0 && (
         <div className="space-y-2">
-          <div className="text-xs font-semibold text-sky-300 uppercase tracking-wider">
+          <div className="text-[11px] font-semibold text-accent uppercase tracking-wider">
             Pending Mirror Approval Queue ({pendingProposals.length})
           </div>
           {pendingProposals.map((prop) => (
@@ -506,32 +642,42 @@ export function CopyTradePanel() {
       )}
 
       {/* Follower Mapping Matrix */}
-      <div className="rounded-lg border border-[#222938] bg-[#11151c] overflow-hidden">
-        <div className="px-3.5 py-2.5 border-b border-[#222938] flex items-center gap-2 text-xs font-semibold text-zinc-200">
-          <Users className="h-4 w-4 text-sky-400" />
-          Follower Mirror Configuration ({followers.length} Follower Profiles)
-        </div>
+      <Panel className="overflow-hidden">
+        <PanelHeader
+          icon={<Users className="h-4 w-4 text-accent" />}
+          title={`Follower Mirror Configuration (${followers.length} Follower Profiles)`}
+        />
 
         {!master || followers.length === 0 ? (
-          <div className="p-8 text-center text-xs text-zinc-500">
-            Configure at least 1 Master account and 1 Follower account in{' '}
-            <strong>Accounts & Profiles</strong> to set up copy-trading rules.
-          </div>
+          <EmptyState
+            icon={<Users className="h-5 w-5" />}
+            title="Configure Master & Follower Accounts"
+            description="Designate 1 Master account and at least 1 Follower account in Accounts & Profiles to enable copy-trading rules."
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setActiveTab('accounts')}
+              >
+                Open Accounts &amp; Profiles
+              </Button>
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#0b0e14] text-zinc-400 border-b border-[#222938]">
+              <thead className="bg-surface-subtle text-[10px] uppercase tracking-wider text-ink-muted border-b border-border-hairline">
                 <tr>
-                  <th className="px-3 py-2">Follower Account</th>
-                  <th className="px-2 py-2">Execution Mode</th>
-                  <th className="px-2 py-2">Sizing Strategy</th>
-                  <th className="px-2 py-2">Ratio</th>
-                  <th className="px-2 py-2">Events</th>
-                  <th className="px-2 py-2">Symbol Filter</th>
-                  <th className="px-3 py-2 text-right">Save</th>
+                  <th className="px-4 py-2.5">Follower Account</th>
+                  <th className="px-2 py-2.5">Execution Mode</th>
+                  <th className="px-2 py-2.5">Sizing Strategy</th>
+                  <th className="px-2 py-2.5">Ratio</th>
+                  <th className="px-2 py-2.5">Events</th>
+                  <th className="px-2 py-2.5">Symbol Filter</th>
+                  <th className="px-4 py-2.5 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#1a202c]">
+              <tbody className="divide-y divide-border-hairline">
                 {followers.map((f) => (
                   <FollowerRuleRow
                     key={f.id}
@@ -546,62 +692,61 @@ export function CopyTradePanel() {
             </table>
           </div>
         )}
-      </div>
+      </Panel>
 
       {/* Mirrored Trade Audit Feed */}
-      <div className="rounded-lg border border-[#222938] bg-[#11151c] overflow-hidden">
-        <div className="px-3.5 py-2.5 border-b border-[#222938] text-xs font-semibold text-zinc-200">
-          Copy-Trade Audit Feed ({copyAuditLog.length})
-        </div>
+      <Panel className="overflow-hidden">
+        <PanelHeader title={`Copy-Trade Audit Feed (${copyAuditLog.length})`} />
 
         {copyAuditLog.length === 0 ? (
-          <div className="p-6 text-center text-xs text-zinc-500">
+          <div className="p-6 text-center text-xs text-ink-muted">
             No mirrored executions yet.
           </div>
         ) : (
-          <div className="divide-y divide-[#1a202c] max-h-80 overflow-y-auto">
+          <div className="divide-y divide-border-hairline max-h-80 overflow-y-auto">
             {copyAuditLog.map((entry) => (
-              <div key={entry.id} className="px-3.5 py-2.5 bg-[#0d1016] text-xs space-y-1.5">
+              <div
+                key={entry.id}
+                className="px-4 py-3 bg-surface hover:bg-surface-elevated/50 text-xs space-y-1.5"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
                   <div className="flex items-center gap-2">
-                    <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">
-                      {entry.mode}
-                    </span>
-                    <span className="font-bold text-zinc-100">
+                    <Badge tone="accent">{entry.mode}</Badge>
+                    <span className="font-bold text-ink">
                       {entry.masterEvent.eventType} {entry.masterEvent.symbol}
                     </span>
-                    <span className="text-zinc-400">
-                      {entry.masterEvent.lots} lots @ Rp{' '}
-                      {entry.masterEvent.price.toLocaleString('id-ID')}
+                    <span className="text-ink-secondary">
+                      {entry.masterEvent.lots} lots @{' '}
+                      {formatIdr(entry.masterEvent.price)}
                     </span>
                   </div>
-                  <span className="text-[11px] text-zinc-500">
-                    {new Date(entry.createdAt).toLocaleTimeString()}
+                  <span className="text-[11px] text-ink-muted tabular-nums">
+                    {new Date(entry.createdAt).toLocaleTimeString('id-ID')}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
                   {entry.results.map((r) => (
-                    <span
+                    <Badge
                       key={r.followerAccountId}
-                      className={`rounded border px-2 py-0.5 ${
+                      tone={
                         r.status === 'FAILED'
-                          ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                          ? 'sell'
                           : r.status === 'SKIPPED'
-                            ? 'border-[#273042] bg-[#11151c] text-zinc-500'
-                            : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                      }`}
+                            ? 'neutral'
+                            : 'buy'
+                      }
                     >
-                      {r.followerAccountLabel}: {r.status}{' '}
-                      {r.lots > 0 ? `(${r.lots} lots)` : ''}
+                      {r.followerAccountLabel}: {r.status}
+                      {r.lots > 0 ? ` (${r.lots} lots)` : ''}
                       {r.error ? ` · ${r.error}` : ''}
-                    </span>
+                    </Badge>
                   ))}
                 </div>
               </div>
             ))}
           </div>
         )}
-      </div>
+      </Panel>
     </div>
   );
 }

@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   ChevronDown,
   ChevronUp,
   Eye,
   Search,
+  ShieldCheck,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import {
+  computeAccountOrderSize,
   getIdxTickSize,
   isValidIdxPrice,
   snapToIdxTick,
@@ -16,18 +20,28 @@ import {
   type SellSizingMode,
   type TpSlExecutionMode,
 } from '@stockbit-controller/shared';
-import { useControllerStore } from '../stores/useControllerStore';
+import { cn } from '../lib/cn';
+import { formatCompactIdr, formatIdr, formatLots, formatNumber } from '../lib/format';
+import {
+  useControllerStore,
+  type TicketDraftSeed,
+} from '../stores/useControllerStore';
+import { Badge, StatusDot } from './ui/Badge';
+import { Button } from './ui/Button';
+import { INPUT_CLASS, INPUT_SURFACE, Panel, SELECT_CLASS } from './ui/Panel';
 
 const QUICK_TICKERS = ['BBCA', 'BBRI', 'BMRI', 'TLKM', 'ASII', 'BREN'];
 
+/** Multi-account order ticket with Stockbit live depth orderbook, spring BUY/SELL switcher, and tactile neomorphic controls. */
 export function OrderTicket({
   externalTickerRequest,
 }: {
-  externalTickerRequest?: { symbol: string; side?: 'BUY' | 'SELL'; seq: number } | null;
+  externalTickerRequest?: TicketDraftSeed | null;
 }) {
   const accounts = useControllerStore((s) => s.accounts);
   const groups = useControllerStore((s) => s.groups);
   const market = useControllerStore((s) => s.market);
+  const portfolio = useControllerStore((s) => s.portfolio);
   const system = useControllerStore((s) => s.system);
   const busyIds = useControllerStore((s) => s.busyIds);
   const watchSymbol = useControllerStore((s) => s.watchSymbol);
@@ -35,6 +49,7 @@ export function OrderTicket({
   const setPendingAutoAttachTpSl = useControllerStore(
     (s) => s.setPendingAutoAttachTpSl,
   );
+  const setActiveTab = useControllerStore((s) => s.setActiveTab);
 
   const [symbolInput, setSymbolInput] = useState('BBCA');
   const [side, setSide] = useState<'BUY' | 'SELL'>('BUY');
@@ -43,12 +58,18 @@ export function OrderTicket({
   const [isFca, setIsFca] = useState(false);
 
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
-  const [buyKind, setBuyKind] = useState<BuySizingMode['kind']>('PERCENT_BUYING_POWER');
-  const [sellKind, setSellKind] = useState<SellSizingMode['kind']>('PERCENT_HOLDINGS');
+  const [buyKind, setBuyKind] = useState<BuySizingMode['kind']>(
+    'PERCENT_BUYING_POWER',
+  );
+  const [sellKind, setSellKind] = useState<SellSizingMode['kind']>(
+    'PERCENT_HOLDINGS',
+  );
   const [paramValue, setParamValue] = useState('25');
 
   const [attachTpSl, setAttachTpSl] = useState(false);
-  const [attachMode, setAttachMode] = useState<TpSlExecutionMode>('HYBRID_FAILSAFE');
+  const [attachMode, setAttachMode] = useState<TpSlExecutionMode>(
+    'HYBRID_FAILSAFE',
+  );
   const [attachTpPct, setAttachTpPct] = useState('5');
   const [attachSlPct, setAttachSlPct] = useState('3');
   const [attachTrailPct, setAttachTrailPct] = useState('');
@@ -60,14 +81,19 @@ export function OrderTicket({
     }
   }, [accounts, selectedAccountIds.length]);
 
-  // Sync external ticker requests (e.g. clicking Load Ticker on a holding row)
+  // Sync external ticker requests (Position Matrix, Command Palette, Sizing Lab)
   useEffect(() => {
     if (!externalTickerRequest) return;
     setSymbolInput(externalTickerRequest.symbol);
     if (externalTickerRequest.side) {
       setSide(externalTickerRequest.side);
     }
-    setPriceTouched(false);
+    if (externalTickerRequest.price && externalTickerRequest.price > 0) {
+      setPriceInput(String(externalTickerRequest.price));
+      setPriceTouched(true);
+    } else {
+      setPriceTouched(false);
+    }
     void watchSymbol(externalTickerRequest.symbol);
   }, [externalTickerRequest, watchSymbol]);
 
@@ -81,11 +107,144 @@ export function OrderTicket({
   const quote = market?.quote ?? null;
   const orderbook = market?.orderbook ?? null;
   const activeSymbol = quote?.symbol ?? symbolInput;
+  const isDryRun = system?.tradingMode !== 'LIVE';
 
   const numericPrice = Math.max(1, Math.round(Number(priceInput) || 0));
   const tickSize = getIdxTickSize(numericPrice, { isFca });
   const priceValid = isValidIdxPrice(numericPrice, { isFca });
   const snappedPrice = snapToIdxTick(numericPrice, 'nearest', { isFca });
+
+  // Orderbook depth metrics & spread
+  const obMetrics = useMemo(() => {
+    const bids = orderbook?.bids ?? [];
+    const offers = orderbook?.offers ?? [];
+    const len = Math.min(Math.max(bids.length, offers.length, 6), 10);
+    const rows = Array.from({ length: len }, (_, idx) => ({
+      bid: bids[idx],
+      offer: offers[idx],
+    }));
+    const maxLevelLots = Math.max(
+      1,
+      ...bids.slice(0, len).map((b) => b.lots),
+      ...offers.slice(0, len).map((o) => o.lots),
+    );
+    const totalBidLots = bids.slice(0, len).reduce((s, b) => s + b.lots, 0);
+    const totalOfferLots = offers.slice(0, len).reduce((s, o) => s + o.lots, 0);
+    const totalVol = Math.max(1, totalBidLots + totalOfferLots);
+    const bidPct = Math.round((totalBidLots / totalVol) * 100);
+    const bestBid = bids[0]?.price ?? null;
+    const bestOffer = offers[0]?.price ?? null;
+    const spread =
+      bestBid !== null && bestOffer !== null ? bestOffer - bestBid : null;
+
+    return {
+      rows,
+      maxLevelLots,
+      totalBidLots,
+      totalOfferLots,
+      bidPct,
+      offerPct: 100 - bidPct,
+      bestBid,
+      bestOffer,
+      spread,
+    };
+  }, [orderbook]);
+
+  // Per-account live cash & held lots for activeSymbol
+  const balanceMap = useMemo(
+    () => new Map((portfolio?.balances ?? []).map((b) => [b.accountId, b])),
+    [portfolio?.balances],
+  );
+  const heldLotsMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const h of portfolio?.holdings ?? []) {
+      if (h.symbol === activeSymbol) {
+        map.set(h.accountId, h.availableLots);
+      }
+    }
+    return map;
+  }, [portfolio?.holdings, activeSymbol]);
+
+  const currentSizingMode: BuySizingMode | SellSizingMode = useMemo(() => {
+    const val = Math.max(0.01, Number(paramValue) || 1);
+    if (side === 'BUY') {
+      switch (buyKind) {
+        case 'FIXED_LOTS':
+          return { kind: 'FIXED_LOTS', lots: Math.max(1, Math.floor(val)) };
+        case 'PERCENT_BUYING_POWER':
+          return { kind: 'PERCENT_BUYING_POWER', percent: Math.min(100, val) };
+        case 'FIXED_RUPIAH':
+          return { kind: 'FIXED_RUPIAH', amountIdr: val };
+        case 'ACCOUNT_MULTIPLIER':
+          return { kind: 'ACCOUNT_MULTIPLIER', baseLots: val };
+      }
+    }
+    switch (sellKind) {
+      case 'FIXED_LOTS':
+        return { kind: 'FIXED_LOTS', lots: Math.max(1, Math.floor(val)) };
+      case 'PERCENT_HOLDINGS':
+        return { kind: 'PERCENT_HOLDINGS', percent: Math.min(100, val) };
+      case 'ALL_AVAILABLE':
+        return { kind: 'ALL_AVAILABLE' };
+    }
+  }, [side, buyKind, sellKind, paramValue]);
+
+  // Live client-side estimate across selected accounts
+  const liveEstimate = useMemo(() => {
+    const selected = accounts.filter((a) => selectedAccountIds.includes(a.id));
+    if (selected.length === 0) {
+      return { selectedCount: 0, eligibleCount: 0, totalLots: 0, totalNetIdr: 0 };
+    }
+    const execPrice = priceValid ? numericPrice : snappedPrice;
+    let eligibleCount = 0;
+    let totalLots = 0;
+    let totalNetIdr = 0;
+
+    for (const acc of selected) {
+      const bal = balanceMap.get(acc.id);
+      const heldLots = heldLotsMap.get(acc.id) ?? 0;
+      const res = computeAccountOrderSize(
+        {
+          id: acc.id,
+          label: acc.label,
+          buyingPowerIdr: bal?.buyingPowerIdr ?? 0,
+          availableLots: heldLots,
+          defaultMultiplier: acc.defaultMultiplier,
+          buyFeeBps: acc.buyFeeBps,
+          sellFeeBps: acc.sellFeeBps,
+          maxOrderIdr: acc.maxOrderIdr,
+          isTradingReady: isDryRun || acc.runtime.authState === 'TRADING_READY',
+        },
+        side,
+        execPrice,
+        currentSizingMode,
+        { isFca },
+      );
+      if (res.eligible) {
+        eligibleCount += 1;
+        totalLots += res.lots;
+        totalNetIdr += res.netIdr;
+      }
+    }
+    return {
+      selectedCount: selected.length,
+      eligibleCount,
+      totalLots,
+      totalNetIdr,
+    };
+  }, [
+    accounts,
+    selectedAccountIds,
+    priceValid,
+    numericPrice,
+    snappedPrice,
+    balanceMap,
+    heldLotsMap,
+    isDryRun,
+    side,
+    currentSizingMode,
+    isFca,
+  ]);
 
   const handleLoadSymbol = (sym: string) => {
     const clean = sym.trim().toUpperCase();
@@ -107,40 +266,18 @@ export function OrderTicket({
     );
   };
 
-  const selectGroup = (accountIds: string[]) => {
-    setSelectedAccountIds(accountIds);
-  };
-
   const handlePreview = async () => {
     const finalPrice = priceValid ? numericPrice : snappedPrice;
     if (!priceValid) {
       setPriceInput(String(finalPrice));
     }
-    const val = Math.max(0.01, Number(paramValue) || 1);
-    const sizingMode: BuySizingMode | SellSizingMode =
-      side === 'BUY'
-        ? buyKind === 'FIXED_LOTS'
-          ? { kind: 'FIXED_LOTS', lots: Math.max(1, Math.floor(val)) }
-          : buyKind === 'PERCENT_BUYING_POWER'
-            ? { kind: 'PERCENT_BUYING_POWER', percent: Math.min(100, val) }
-            : buyKind === 'FIXED_RUPIAH'
-              ? { kind: 'FIXED_RUPIAH', amountIdr: val }
-              : { kind: 'ACCOUNT_MULTIPLIER', baseLots: val }
-        : sellKind === 'FIXED_LOTS'
-          ? { kind: 'FIXED_LOTS', lots: Math.max(1, Math.floor(val)) }
-          : sellKind === 'PERCENT_HOLDINGS'
-            ? { kind: 'PERCENT_HOLDINGS', percent: Math.min(100, val) }
-            : { kind: 'ALL_AVAILABLE' };
 
     if (side === 'BUY' && attachTpSl) {
-      const tp = Number(attachTpPct) || undefined;
-      const sl = Number(attachSlPct) || undefined;
-      const trail = Number(attachTrailPct) || undefined;
       setPendingAutoAttachTpSl({
         mode: attachMode,
-        tpPercent: tp,
-        slPercent: sl,
-        trailingPercent: trail,
+        tpPercent: Number(attachTpPct) || undefined,
+        slPercent: Number(attachSlPct) || undefined,
+        trailingPercent: Number(attachTrailPct) || undefined,
         sellPercent: 100,
         orderSlippageTicks: 1,
       });
@@ -154,28 +291,45 @@ export function OrderTicket({
       price: finalPrice,
       isFca,
       targetAccountIds: selectedAccountIds,
-      sizingMode,
+      sizingMode: currentSizingMode,
       notes: '',
     });
   };
 
-  const isDryRun = system?.tradingMode !== 'LIVE';
   const previewBusy = Boolean(busyIds['preview-order']);
 
-  const obRows = useMemo(() => {
-    const bids = orderbook?.bids ?? [];
-    const offers = orderbook?.offers ?? [];
-    const len = Math.max(bids.length, offers.length, 6);
-    return Array.from({ length: Math.min(len, 10) }, (_, idx) => ({
-      bid: bids[idx],
-      offer: offers[idx],
-    }));
-  }, [orderbook]);
+  const presetChips: Array<{ label: string; value: string }> =
+    (side === 'BUY' && buyKind === 'PERCENT_BUYING_POWER') ||
+    (side === 'SELL' && sellKind === 'PERCENT_HOLDINGS')
+      ? [
+          { label: '10%', value: '10' },
+          { label: '25%', value: '25' },
+          { label: '50%', value: '50' },
+          { label: '75%', value: '75' },
+          { label: '100%', value: '100' },
+        ]
+      : side === 'BUY' && buyKind === 'FIXED_RUPIAH'
+        ? [
+            { label: '5M', value: '5000000' },
+            { label: '10M', value: '10000000' },
+            { label: '25M', value: '25000000' },
+            { label: '50M', value: '50000000' },
+          ]
+        : (side === 'BUY' && buyKind === 'FIXED_LOTS') ||
+            (side === 'SELL' && sellKind === 'FIXED_LOTS')
+          ? [
+              { label: '5L', value: '5' },
+              { label: '10L', value: '10' },
+              { label: '25L', value: '25' },
+              { label: '50L', value: '50' },
+              { label: '100L', value: '100' },
+            ]
+          : [];
 
   return (
-    <div className="space-y-3">
-      {/* Ticker & Quote Card */}
-      <div className="rounded-lg border border-[#222938] bg-[#11151c] p-3.5 space-y-3">
+    <div className="space-y-3.5">
+      {/* Ticker, Quote & Depth Orderbook Card */}
+      <Panel className="p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <form
             onSubmit={(e) => {
@@ -185,33 +339,36 @@ export function OrderTicket({
             className="flex items-center gap-1.5"
           >
             <div className="relative">
-              <Search className="h-3.5 w-3.5 text-zinc-500 absolute left-2.5 top-2" />
+              <Search className="h-3.5 w-3.5 text-ink-muted absolute left-3 top-2 pointer-events-none" />
               <input
                 type="text"
+                aria-label="Ticker symbol"
                 value={symbolInput}
                 onChange={(e) => setSymbolInput(e.target.value.toUpperCase())}
                 placeholder="TICKER"
-                className="w-28 rounded border border-[#273042] bg-[#0b0e14] pl-8 pr-2 py-1 font-mono text-xs font-semibold uppercase text-zinc-100 focus:border-sky-500 focus:outline-none"
+                className={cn(
+                  INPUT_SURFACE,
+                  'w-28 pl-8 font-mono font-semibold uppercase',
+                )}
               />
             </div>
-            <button
-              type="submit"
-              className="rounded bg-[#1a2230] hover:bg-[#232d40] border border-[#2c374c] px-2.5 py-1 text-xs font-medium text-zinc-200 cursor-pointer"
-            >
+            <Button type="submit" variant="secondary" size="sm">
               Load
-            </button>
+            </Button>
           </form>
 
           <div className="flex flex-wrap items-center gap-1">
             {QUICK_TICKERS.map((sym) => (
               <button
+                type="button"
                 key={sym}
                 onClick={() => handleLoadSymbol(sym)}
-                className={`rounded px-2 py-0.5 text-[10px] font-mono cursor-pointer ${
+                className={cn(
+                  'rounded-full px-2.5 py-1 text-[10px] font-mono font-semibold cursor-pointer transition-all active:scale-[0.97]',
                   activeSymbol === sym
-                    ? 'bg-sky-600 text-white'
-                    : 'bg-[#171c26] text-zinc-400 hover:text-zinc-200'
-                }`}
+                    ? 'bg-buy-solid text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]'
+                    : 'neo-raised text-ink-secondary hover:text-ink',
+                )}
               >
                 {sym}
               </button>
@@ -219,43 +376,37 @@ export function OrderTicket({
           </div>
         </div>
 
-        {/* Live Quote Header */}
+        {/* Live Quote Summary Strip (Stockbit Fidelity) */}
         {quote && (
-          <div className="flex items-center justify-between gap-2 rounded border border-[#1d2432] bg-[#0b0e14] px-3 py-2 font-mono tabular-nums">
+          <div className="neo-well flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 font-mono tabular-nums">
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-base font-bold text-zinc-100">
+                <span className="text-lg font-bold text-ink tracking-[-0.025em]">
                   {quote.symbol}
                 </span>
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${
-                    quote.source === 'EXODUS_LIVE'
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-amber-500/15 text-amber-300'
-                  }`}
-                >
+                <Badge tone={quote.source === 'EXODUS_LIVE' ? 'buy' : 'warn'}>
                   {quote.source === 'EXODUS_LIVE' ? 'EXODUS LIVE' : 'DRY-RUN SIM'}
-                </span>
+                </Badge>
               </div>
-              <div className="text-[10px] text-zinc-500 mt-0.5">
-                H {quote.high.toLocaleString('id-ID')} · L{' '}
-                {quote.low.toLocaleString('id-ID')} · Prev{' '}
-                {quote.prevClose.toLocaleString('id-ID')}
+              <div className="text-[10px] text-ink-muted mt-0.5">
+                H {formatNumber(quote.high)} · L {formatNumber(quote.low)} · Prev{' '}
+                {formatNumber(quote.prevClose)}
               </div>
             </div>
 
             <div className="text-right">
-              <div className="text-base font-bold text-zinc-100">
-                Rp {quote.lastPrice.toLocaleString('id-ID')}
+              <div className="text-lg font-bold text-ink tracking-[-0.025em]">
+                {formatIdr(quote.lastPrice)}
               </div>
               <div
-                className={`text-[11px] flex items-center justify-end gap-0.5 ${
+                className={cn(
+                  'text-[11px] inline-flex items-center justify-end gap-0.5 font-semibold',
                   quote.change > 0
-                    ? 'text-emerald-400'
+                    ? 'text-buy'
                     : quote.change < 0
-                      ? 'text-rose-400'
-                      : 'text-zinc-400'
-                }`}
+                      ? 'text-sell'
+                      : 'text-ink-muted',
+                )}
               >
                 {quote.change > 0 && <ArrowUp className="h-3 w-3" />}
                 {quote.change < 0 && <ArrowDown className="h-3 w-3" />}
@@ -267,219 +418,342 @@ export function OrderTicket({
           </div>
         )}
 
-        {/* Clickable 10-Level Orderbook */}
-        <div className="rounded border border-[#1d2432] bg-[#0b0e14] overflow-hidden">
-          <div className="grid grid-cols-4 border-b border-[#1d2432] bg-[#0e1219] px-2.5 py-1 text-[10px] font-mono text-zinc-500">
+        {/* Bid/Offer Imbalance + Clickable 10-Level Depth Orderbook */}
+        <div className="neo-well rounded-xl overflow-hidden">
+          <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-elevated/70 px-3 py-2 text-[10px] font-mono tabular-nums">
+            <span className="text-buy font-semibold">
+              Bid {obMetrics.bidPct}%
+            </span>
+            <div className="flex-1 max-w-[140px] h-1.5 rounded-full bg-sell/25 overflow-hidden flex">
+              <div
+                className="h-full bg-buy-solid transition-[width] duration-200"
+                style={{ width: `${obMetrics.bidPct}%` }}
+              />
+            </div>
+            <span className="text-ink-muted">
+              Spread{' '}
+              <span className="text-ink font-semibold">
+                {obMetrics.spread !== null ? formatIdr(obMetrics.spread) : '—'}
+              </span>
+            </span>
+            <span className="text-sell font-semibold">
+              Offer {obMetrics.offerPct}%
+            </span>
+          </div>
+
+          <div className="grid grid-cols-4 border-b border-border-hairline bg-surface-subtle px-3 py-1.5 text-[10px] font-mono font-medium uppercase tracking-wider text-ink-muted">
             <span className="text-right pr-2">Bid Lots</span>
             <span className="text-right pr-2">Bid</span>
             <span className="pl-2">Offer</span>
             <span className="text-right">Offer Lots</span>
           </div>
-          <div className="divide-y divide-[#151a24] max-h-48 overflow-y-auto text-[11px] font-mono tabular-nums">
-            {obRows.map((row, idx) => (
-              <div key={idx} className="grid grid-cols-4">
-                <button
-                  type="button"
-                  disabled={!row.bid}
-                  onClick={() => {
-                    if (!row.bid) return;
-                    setPriceTouched(true);
-                    setPriceInput(String(row.bid.price));
-                  }}
-                  className="col-span-2 grid grid-cols-2 px-2.5 py-1 hover:bg-emerald-500/10 text-right cursor-pointer disabled:opacity-30"
-                >
-                  <span className="text-zinc-400 pr-2">
-                    {row.bid ? row.bid.lots.toLocaleString('id-ID') : '—'}
-                  </span>
-                  <span className="text-emerald-400 font-semibold pr-2">
-                    {row.bid ? row.bid.price.toLocaleString('id-ID') : '—'}
-                  </span>
-                </button>
 
-                <button
-                  type="button"
-                  disabled={!row.offer}
-                  onClick={() => {
-                    if (!row.offer) return;
-                    setPriceTouched(true);
-                    setPriceInput(String(row.offer.price));
-                  }}
-                  className="col-span-2 grid grid-cols-2 px-2.5 py-1 hover:bg-rose-500/10 border-l border-[#151a24] cursor-pointer disabled:opacity-30"
-                >
-                  <span className="text-rose-400 font-semibold text-left">
-                    {row.offer ? row.offer.price.toLocaleString('id-ID') : '—'}
-                  </span>
-                  <span className="text-zinc-400 text-right">
-                    {row.offer ? row.offer.lots.toLocaleString('id-ID') : '—'}
-                  </span>
-                </button>
-              </div>
-            ))}
+          <div className="divide-y divide-border-hairline/70 max-h-44 overflow-y-auto bg-surface text-[11px] font-mono tabular-nums">
+            {obMetrics.rows.map((row, idx) => {
+              const bidRatio = row.bid
+                ? Math.min(1, row.bid.lots / obMetrics.maxLevelLots)
+                : 0;
+              const offerRatio = row.offer
+                ? Math.min(1, row.offer.lots / obMetrics.maxLevelLots)
+                : 0;
+              const bidMatch = row.bid && row.bid.price === numericPrice;
+              const offerMatch = row.offer && row.offer.price === numericPrice;
+
+              return (
+                <div key={idx} className="grid grid-cols-4">
+                  <button
+                    type="button"
+                    disabled={!row.bid}
+                    onClick={() => {
+                      if (!row.bid) return;
+                      setPriceTouched(true);
+                      setPriceInput(String(row.bid.price));
+                    }}
+                    className={cn(
+                      'relative col-span-2 grid grid-cols-2 px-3 py-1.5 hover:bg-buy/8 text-right cursor-pointer disabled:opacity-30 overflow-hidden transition-colors',
+                      bidMatch && 'ring-1 ring-inset ring-buy/60 bg-buy/8',
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 right-0 w-full bg-buy-solid/12 origin-right transition-transform duration-150"
+                      style={{ transform: `scaleX(${bidRatio})` }}
+                    />
+                    <span className="relative text-ink-secondary pr-2">
+                      {row.bid ? formatNumber(row.bid.lots) : '—'}
+                    </span>
+                    <span className="relative text-buy font-semibold pr-2">
+                      {row.bid ? formatNumber(row.bid.price) : '—'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!row.offer}
+                    onClick={() => {
+                      if (!row.offer) return;
+                      setPriceTouched(true);
+                      setPriceInput(String(row.offer.price));
+                    }}
+                    className={cn(
+                      'relative col-span-2 grid grid-cols-2 px-3 py-1.5 hover:bg-sell/8 border-l border-border-hairline/70 cursor-pointer disabled:opacity-30 overflow-hidden transition-colors',
+                      offerMatch && 'ring-1 ring-inset ring-sell/60 bg-sell/8',
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-full bg-sell/12 origin-left transition-transform duration-150"
+                      style={{ transform: `scaleX(${offerRatio})` }}
+                    />
+                    <span className="relative text-sell font-semibold text-left">
+                      {row.offer ? formatNumber(row.offer.price) : '—'}
+                    </span>
+                    <span className="relative text-ink-secondary text-right">
+                      {row.offer ? formatNumber(row.offer.lots) : '—'}
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
-      </div>
+      </Panel>
 
       {/* Multi-Account Order Entry Ticket */}
-      <div className="rounded-lg border border-[#222938] bg-[#11151c] p-3.5 space-y-3 text-xs">
-        {/* Buy / Sell Tabs */}
-        <div className="grid grid-cols-2 gap-1.5 rounded border border-[#222938] bg-[#0b0e14] p-1">
-          <button
-            type="button"
-            onClick={() => setSide('BUY')}
-            className={`rounded py-1.5 font-semibold cursor-pointer transition-colors ${
-              side === 'BUY'
-                ? 'bg-emerald-600 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            BUY {activeSymbol}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSide('SELL')}
-            className={`rounded py-1.5 font-semibold cursor-pointer transition-colors ${
-              side === 'SELL'
-                ? 'bg-rose-600 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            SELL {activeSymbol}
-          </button>
+      <Panel className="p-4 space-y-3.5 text-xs">
+        {/* Buy / Sell Spring Segmented Switcher */}
+        <div className="neo-well grid grid-cols-2 gap-1 rounded-xl p-1">
+          {(['BUY', 'SELL'] as const).map((tabSide) => {
+            const active = side === tabSide;
+            return (
+              <button
+                key={tabSide}
+                type="button"
+                onClick={() => setSide(tabSide)}
+                className={cn(
+                  'relative rounded-lg py-2 text-xs font-semibold cursor-pointer transition-colors active:scale-[0.98]',
+                  active
+                    ? 'text-white'
+                    : 'text-ink-secondary hover:text-ink',
+                )}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="order-ticket-side-pill"
+                    transition={{ type: 'spring', bounce: 0, duration: 0.28 }}
+                    aria-hidden="true"
+                    className={cn(
+                      'absolute inset-0 rounded-lg',
+                      tabSide === 'BUY'
+                        ? 'bg-buy-solid shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_2px_8px_-2px_rgba(0,171,107,0.45)]'
+                        : 'bg-sell shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_2px_8px_-2px_rgba(238,74,73,0.45)]',
+                    )}
+                  />
+                )}
+                <span className="relative z-10">
+                  {tabSide} {activeSymbol}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Price + Tick Stepper */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-zinc-400">Limit Price (IDR)</label>
-              <label className="flex items-center gap-1 text-[11px] text-zinc-400 cursor-pointer">
+        {/* Full-Width Limit Price & Quick Price Snaps */}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-[11px] font-medium text-ink-secondary">
+              Limit Price (IDR)
+            </label>
+            <div className="flex items-center gap-1.5">
+              {obMetrics.bestBid && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPriceTouched(true);
+                    setPriceInput(String(obMetrics.bestBid));
+                  }}
+                  className="neo-raised rounded-full px-2 py-0.5 text-[10px] font-mono font-semibold text-buy hover:border-buy/45 cursor-pointer"
+                >
+                  Bid
+                </button>
+              )}
+              {quote?.lastPrice && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPriceTouched(true);
+                    setPriceInput(String(quote.lastPrice));
+                  }}
+                  className="neo-raised rounded-full px-2 py-0.5 text-[10px] font-mono font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                >
+                  Last
+                </button>
+              )}
+              {obMetrics.bestOffer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPriceTouched(true);
+                    setPriceInput(String(obMetrics.bestOffer));
+                  }}
+                  className="neo-raised rounded-full px-2 py-0.5 text-[10px] font-mono font-semibold text-sell hover:border-sell/45 cursor-pointer"
+                >
+                  Offer
+                </button>
+              )}
+              <label className="ml-1 flex items-center gap-1 text-[11px] text-ink-secondary cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isFca}
                   onChange={(e) => setIsFca(e.target.checked)}
-                  className="accent-sky-500"
+                  className="accent-accent"
                 />
                 FCA
               </label>
             </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => handleStepPrice(-1)}
-                title="-1 IDX tick"
-                className="rounded border border-[#273042] bg-[#171c26] hover:bg-[#1f2736] p-1.5 text-zinc-300 cursor-pointer"
-              >
-                <ChevronDown className="h-3.5 w-3.5" />
-              </button>
-              <input
-                type="number"
-                value={priceInput}
-                onChange={(e) => {
-                  setPriceTouched(true);
-                  setPriceInput(e.target.value);
-                }}
-                className="flex-1 rounded border border-[#273042] bg-[#0b0e14] px-2.5 py-1.5 font-mono text-zinc-100 text-right tabular-nums"
-              />
-              <button
-                type="button"
-                onClick={() => handleStepPrice(1)}
-                title="+1 IDX tick"
-                className="rounded border border-[#273042] bg-[#171c26] hover:bg-[#1f2736] p-1.5 text-zinc-300 cursor-pointer"
-              >
-                <ChevronUp className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="mt-1 text-[10px] font-mono">
-              <span className="text-zinc-500">Tick Rp {tickSize} · </span>
-              {priceValid ? (
-                <span className="text-emerald-400">Valid IDX Tick</span>
-              ) : (
-                <span className="text-amber-300">
-                  Auto-snaps → Rp {snappedPrice.toLocaleString('id-ID')}
-                </span>
-              )}
-            </div>
           </div>
 
-          {/* Sizing Strategy */}
-          <div>
-            <label className="block text-zinc-400 mb-1">Sizing Strategy</label>
-            {side === 'BUY' ? (
-              <select
-                value={buyKind}
-                onChange={(e) =>
-                  setBuyKind(e.target.value as BuySizingMode['kind'])
-                }
-                className="w-full rounded border border-[#273042] bg-[#0b0e14] px-2 py-1.5 text-zinc-100"
-              >
-                <option value="PERCENT_BUYING_POWER">% of RDN Buying Power</option>
-                <option value="FIXED_LOTS">Fixed Lots per Account</option>
-                <option value="FIXED_RUPIAH">Fixed Rupiah per Account</option>
-                <option value="ACCOUNT_MULTIPLIER">Account Multiplier (x)</option>
-              </select>
-            ) : (
-              <select
-                value={sellKind}
-                onChange={(e) =>
-                  setSellKind(e.target.value as SellSizingMode['kind'])
-                }
-                className="w-full rounded border border-[#273042] bg-[#0b0e14] px-2 py-1.5 text-zinc-100"
-              >
-                <option value="PERCENT_HOLDINGS">% of Held Lots</option>
-                <option value="FIXED_LOTS">Fixed Lots per Account</option>
-                <option value="ALL_AVAILABLE">All Available Lots (100%)</option>
-              </select>
-            )}
-
-            <div className="mt-1.5 flex items-center gap-1">
-              <input
-                type="number"
-                disabled={side === 'SELL' && sellKind === 'ALL_AVAILABLE'}
-                value={paramValue}
-                onChange={(e) => setParamValue(e.target.value)}
-                className="flex-1 rounded border border-[#273042] bg-[#0b0e14] px-2.5 py-1 font-mono text-zinc-100 text-right disabled:opacity-40"
-              />
-              {((side === 'BUY' && buyKind === 'PERCENT_BUYING_POWER') ||
-                (side === 'SELL' && sellKind === 'PERCENT_HOLDINGS')) && (
-                <div className="flex gap-1">
-                  {['25', '50', '75', '100'].map((pct) => (
-                    <button
-                      type="button"
-                      key={pct}
-                      onClick={() => setParamValue(pct)}
-                      className={`rounded px-1.5 py-1 text-[10px] font-mono cursor-pointer ${
-                        paramValue === pct
-                          ? 'bg-sky-600 text-white'
-                          : 'bg-[#171c26] text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      {pct}%
-                    </button>
-                  ))}
-                </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => handleStepPrice(-1)}
+              title="-1 IDX tick"
+              aria-label="Decrease 1 IDX tick"
+              className="px-2.5"
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+            </Button>
+            <input
+              type="number"
+              aria-label="Limit price in IDR"
+              value={priceInput}
+              onChange={(e) => {
+                setPriceTouched(true);
+                setPriceInput(e.target.value);
+              }}
+              className={cn(
+                INPUT_SURFACE,
+                'flex-1 font-mono text-sm font-semibold text-right tabular-nums',
               )}
-            </div>
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => handleStepPrice(1)}
+              title="+1 IDX tick"
+              aria-label="Increase 1 IDX tick"
+              className="px-2.5"
+            >
+              <ChevronUp className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+
+          <div className="flex items-center justify-between text-[10px] font-mono">
+            <span className="text-ink-muted">Tick Rp {tickSize}</span>
+            {priceValid ? (
+              <span className="text-buy font-medium">Valid IDX Tick</span>
+            ) : (
+              <span className="text-warn font-medium">
+                Auto-snaps → {formatIdr(snappedPrice)}
+              </span>
+            )}
           </div>
         </div>
 
-        {/* Target Accounts & Groups */}
-        <div className="rounded border border-[#1d2432] bg-[#0b0e14] p-2.5 space-y-2">
+        {/* Full-Width Sizing Strategy + Quick Presets */}
+        <div className="space-y-2 pt-2.5 border-t border-border-hairline">
+          <label className="block text-[11px] font-medium text-ink-secondary">
+            Sizing Strategy
+          </label>
+          <div className="grid grid-cols-12 gap-1.5">
+            <div className="col-span-7">
+              {side === 'BUY' ? (
+                <select
+                  aria-label="Buy sizing mode"
+                  value={buyKind}
+                  onChange={(e) =>
+                    setBuyKind(e.target.value as BuySizingMode['kind'])
+                  }
+                  className={SELECT_CLASS}
+                >
+                  <option value="PERCENT_BUYING_POWER">% Buying Power</option>
+                  <option value="FIXED_LOTS">Fixed Lots / Acc</option>
+                  <option value="FIXED_RUPIAH">Fixed Rupiah / Acc</option>
+                  <option value="ACCOUNT_MULTIPLIER">Multiplier (x)</option>
+                </select>
+              ) : (
+                <select
+                  aria-label="Sell sizing mode"
+                  value={sellKind}
+                  onChange={(e) =>
+                    setSellKind(e.target.value as SellSizingMode['kind'])
+                  }
+                  className={SELECT_CLASS}
+                >
+                  <option value="PERCENT_HOLDINGS">% Held Lots</option>
+                  <option value="FIXED_LOTS">Fixed Lots / Acc</option>
+                  <option value="ALL_AVAILABLE">All Available (100%)</option>
+                </select>
+              )}
+            </div>
+            <div className="col-span-5">
+              <input
+                type="number"
+                aria-label="Sizing value"
+                disabled={side === 'SELL' && sellKind === 'ALL_AVAILABLE'}
+                value={paramValue}
+                onChange={(e) => setParamValue(e.target.value)}
+                className={cn(
+                  INPUT_CLASS,
+                  'font-mono text-right tabular-nums font-semibold',
+                )}
+              />
+            </div>
+          </div>
+
+          {presetChips.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {presetChips.map((chip) => {
+                const active = paramValue === chip.value;
+                return (
+                  <button
+                    type="button"
+                    key={chip.value}
+                    onClick={() => setParamValue(chip.value)}
+                    className={cn(
+                      'flex-1 min-w-[44px] rounded-lg py-1.5 text-[10px] font-mono font-semibold cursor-pointer transition-all active:scale-[0.97]',
+                      active
+                        ? 'border border-buy/45 bg-buy/12 text-buy'
+                        : 'neo-raised text-ink-secondary hover:text-ink',
+                    )}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Capacity-Aware Target Accounts & Groups */}
+        <div className="neo-well rounded-xl p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="text-[11px] font-medium text-zinc-300">
+            <span className="text-[11px] font-medium text-ink-secondary">
               Target Accounts ({selectedAccountIds.length}/{accounts.length})
             </span>
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
-                onClick={() => selectGroup(accounts.map((a) => a.id))}
-                className="rounded bg-[#171c26] hover:bg-[#1f2736] px-2 py-0.5 text-[10px] text-zinc-300 cursor-pointer"
+                onClick={() => setSelectedAccountIds(accounts.map((a) => a.id))}
+                className="neo-raised rounded-full px-2 py-0.5 text-[10px] font-medium text-ink-secondary hover:text-ink cursor-pointer"
               >
                 All
               </button>
               <button
                 type="button"
-                onClick={() => selectGroup([])}
-                className="rounded bg-[#171c26] hover:bg-[#1f2736] px-2 py-0.5 text-[10px] text-zinc-400 cursor-pointer"
+                onClick={() => setSelectedAccountIds([])}
+                className="neo-raised rounded-full px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:text-ink cursor-pointer"
               >
                 Clear
               </button>
@@ -487,8 +761,8 @@ export function OrderTicket({
                 <button
                   type="button"
                   key={g.id}
-                  onClick={() => selectGroup(g.accountIds)}
-                  className="flex items-center gap-1 rounded bg-[#171c26] hover:bg-[#1f2736] px-2 py-0.5 text-[10px] text-zinc-300 cursor-pointer"
+                  onClick={() => setSelectedAccountIds(g.accountIds)}
+                  className="neo-raised flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium text-ink-secondary hover:text-ink cursor-pointer"
                 >
                   <span
                     className="h-1.5 w-1.5 rounded-full"
@@ -501,31 +775,55 @@ export function OrderTicket({
           </div>
 
           {accounts.length === 0 ? (
-            <div className="text-[11px] text-amber-300 py-1">
-              Add at least one account profile in <strong>Accounts & Profiles</strong> first.
+            <div className="flex items-center justify-between gap-2 text-[11px] text-warn py-1">
+              <span>Add at least one account profile first.</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('accounts')}
+                className="font-semibold text-accent hover:underline cursor-pointer"
+              >
+                Open Accounts →
+              </button>
             </div>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {accounts.map((acc) => {
                 const selected = selectedAccountIds.includes(acc.id);
                 const ready = isDryRun || acc.runtime.authState === 'TRADING_READY';
+                const bal = balanceMap.get(acc.id);
+                const held = heldLotsMap.get(acc.id) ?? 0;
+                const capLabel =
+                  side === 'BUY'
+                    ? formatCompactIdr(bal?.buyingPowerIdr ?? 0).replace('Rp ', '')
+                    : formatLots(held);
+
                 return (
                   <button
                     type="button"
                     key={acc.id}
                     onClick={() => toggleAccount(acc.id)}
-                    className={`flex items-center gap-1.5 rounded border px-2 py-1 text-[11px] cursor-pointer ${
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] cursor-pointer transition-all active:scale-[0.97]',
                       selected
-                        ? 'border-sky-500/60 bg-sky-500/15 text-sky-100'
-                        : 'border-[#263042] bg-[#11151c] text-zinc-400'
-                    }`}
+                        ? 'border-buy/45 bg-buy/12 text-ink shadow-xs'
+                        : 'neo-raised text-ink-muted hover:text-ink-secondary opacity-75',
+                    )}
                   >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        ready ? 'bg-emerald-400' : 'bg-amber-400'
-                      }`}
+                    <StatusDot
+                      tone={
+                        ready
+                          ? 'ready'
+                          : acc.runtime.authState === 'DATA_ONLY'
+                            ? 'warn'
+                            : 'muted'
+                      }
                     />
-                    <span>{acc.label}</span>
+                    <span className="font-medium truncate max-w-[110px]">
+                      {acc.label}
+                    </span>
+                    <span className="text-[10px] font-mono text-ink-muted tabular-nums">
+                      {capLabel}
+                    </span>
                   </button>
                 );
               })}
@@ -535,27 +833,29 @@ export function OrderTicket({
 
         {/* Collapsible Auto-Attach TP/SL on BUY Fill */}
         {side === 'BUY' && (
-          <div className="rounded border border-[#1d2432] bg-[#0b0e14] p-2.5 space-y-2">
+          <div className="neo-well rounded-xl p-3 space-y-2.5">
             <label className="flex items-center justify-between cursor-pointer">
-              <span className="text-[11px] font-medium text-zinc-200">
+              <span className="flex items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
+                <ShieldCheck className="h-3.5 w-3.5 text-buy" />
                 Attach TP / SL on Fill
               </span>
               <input
                 type="checkbox"
                 checked={attachTpSl}
                 onChange={(e) => setAttachTpSl(e.target.checked)}
-                className="accent-emerald-500"
+                className="accent-buy-solid"
               />
             </label>
 
             {attachTpSl && (
-              <div className="space-y-2 pt-1 border-t border-[#1b2230]">
+              <div className="space-y-2 pt-2.5 border-t border-border-hairline">
                 <select
+                  aria-label="Auto-attach TP/SL mode"
                   value={attachMode}
                   onChange={(e) =>
                     setAttachMode(e.target.value as TpSlExecutionMode)
                   }
-                  className="w-full rounded border border-[#273042] bg-[#11151c] px-2 py-1 text-[11px] text-zinc-100"
+                  className={cn(SELECT_CLASS, 'bg-surface')}
                 >
                   <option value="HYBRID_FAILSAFE">
                     Hybrid Failsafe (Native SL + Local TP/Trail)
@@ -567,7 +867,7 @@ export function OrderTicket({
                 </select>
                 <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                   <div>
-                    <label className="block text-emerald-400 text-[10px]">
+                    <label className="block text-buy text-[10px] font-medium mb-0.5">
                       TP (+%)
                     </label>
                     <input
@@ -575,11 +875,11 @@ export function OrderTicket({
                       step="0.5"
                       value={attachTpPct}
                       onChange={(e) => setAttachTpPct(e.target.value)}
-                      className="w-full rounded border border-[#273042] bg-[#11151c] px-2 py-1 font-mono text-zinc-100"
+                      className={cn(INPUT_CLASS, 'bg-surface font-mono')}
                     />
                   </div>
                   <div>
-                    <label className="block text-rose-400 text-[10px]">
+                    <label className="block text-sell text-[10px] font-medium mb-0.5">
                       SL (-%)
                     </label>
                     <input
@@ -587,11 +887,11 @@ export function OrderTicket({
                       step="0.5"
                       value={attachSlPct}
                       onChange={(e) => setAttachSlPct(e.target.value)}
-                      className="w-full rounded border border-[#273042] bg-[#11151c] px-2 py-1 font-mono text-zinc-100"
+                      className={cn(INPUT_CLASS, 'bg-surface font-mono')}
                     />
                   </div>
                   <div>
-                    <label className="block text-amber-300 text-[10px]">
+                    <label className="block text-warn text-[10px] font-medium mb-0.5">
                       Trail (%)
                     </label>
                     <input
@@ -601,7 +901,7 @@ export function OrderTicket({
                       value={attachTrailPct}
                       onChange={(e) => setAttachTrailPct(e.target.value)}
                       placeholder="Opt"
-                      className="w-full rounded border border-[#273042] bg-[#11151c] px-2 py-1 font-mono text-zinc-100 disabled:opacity-40"
+                      className={cn(INPUT_CLASS, 'bg-surface font-mono')}
                     />
                   </div>
                 </div>
@@ -610,22 +910,55 @@ export function OrderTicket({
           </div>
         )}
 
-        <button
-          type="button"
-          disabled={selectedAccountIds.length === 0 || previewBusy}
+        {/* Live Client-Side Fan-Out Estimate Strip */}
+        {selectedAccountIds.length > 0 && (
+          <div
+            className={cn(
+              'rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums',
+              liveEstimate.eligibleCount > 0
+                ? 'border-border-hairline bg-surface-subtle text-ink-secondary'
+                : 'border-warn/35 bg-warn/10 text-warn',
+            )}
+          >
+            {liveEstimate.eligibleCount > 0 ? (
+              <>
+                <span>
+                  Est.{' '}
+                  <strong className="text-ink">
+                    {liveEstimate.eligibleCount}/{liveEstimate.selectedCount}
+                  </strong>{' '}
+                  accs
+                </span>
+                <span>
+                  <strong className="text-ink">
+                    {formatNumber(liveEstimate.totalLots)} lots
+                  </strong>{' '}
+                  · {formatIdr(liveEstimate.totalNetIdr)}
+                </span>
+              </>
+            ) : (
+              <span className="flex items-center gap-1.5 font-sans">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                0 eligible accounts (check RDN cash, holdings, or PIN status)
+              </span>
+            )}
+          </div>
+        )}
+
+        <Button
+          variant={side === 'BUY' ? 'buy' : 'sell'}
+          size="md"
+          loading={previewBusy}
+          disabled={selectedAccountIds.length === 0}
           onClick={() => void handlePreview()}
-          className={`w-full flex items-center justify-center gap-2 rounded py-2.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-40 ${
-            side === 'BUY'
-              ? 'bg-emerald-600 hover:bg-emerald-500'
-              : 'bg-rose-600 hover:bg-rose-500'
-          }`}
+          className="w-full"
         >
           <Eye className="h-4 w-4" />
           {previewBusy
-            ? 'Calculating Per-Account Sizing...'
-            : `Preview ${side} Fan-Out (${selectedAccountIds.length} Accounts)`}
-        </button>
-      </div>
+            ? 'Calculating Per-Account Sizing…'
+            : `Preview ${side} Fan-Out (${selectedAccountIds.length} Accs)`}
+        </Button>
+      </Panel>
     </div>
   );
 }

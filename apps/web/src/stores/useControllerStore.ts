@@ -70,9 +70,17 @@ export interface TpSlModalSeed {
   seq: number;
 }
 
+export interface TicketDraftSeed {
+  symbol: string;
+  side?: 'BUY' | 'SELL';
+  price?: number;
+  seq: number;
+}
+
 interface ControllerState {
   token: string | null;
   wsConnected: boolean;
+  initialLoaded: boolean;
   activeTab: ActiveTab;
   system: SystemStateSnapshot | null;
   accounts: AccountWithRuntime[];
@@ -91,6 +99,7 @@ interface ControllerState {
   activePreview: OrderPreviewResponse | null;
   pendingAutoAttachTpSl: AutoAttachTpSlConfig | null;
   tpslModalSeed: TpSlModalSeed | null;
+  ticketDraftSeed: TicketDraftSeed | null;
   toasts: ToastMessage[];
   busyIds: Record<string, boolean>;
 
@@ -98,6 +107,7 @@ interface ControllerState {
   submitToken: (token: string) => Promise<void>;
   logoutToken: () => void;
   setActiveTab: (tab: ActiveTab) => void;
+  seedOrderTicket: (seed: Omit<TicketDraftSeed, 'seq'>) => void;
   toggleSound: () => void;
   setWsConnected: (connected: boolean) => void;
   applyWsEvent: (event: WsServerEvent) => void;
@@ -221,6 +231,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   return {
     token: null,
     wsConnected: false,
+    initialLoaded: false,
     activeTab: 'trade',
     system: null,
     accounts: [],
@@ -239,6 +250,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     activePreview: null,
     pendingAutoAttachTpSl: null,
     tpslModalSeed: null,
+    ticketDraftSeed: null,
     toasts: [],
     busyIds: {},
 
@@ -254,17 +266,26 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         await get().refreshAll();
       } catch (err) {
         clearSessionToken();
-        set({ token: null });
+        set({ token: null, initialLoaded: false });
         throw err;
       }
     },
 
     logoutToken: () => {
       clearSessionToken();
-      set({ token: null, wsConnected: false });
+      set({ token: null, wsConnected: false, initialLoaded: false });
     },
 
     setActiveTab: (activeTab) => set({ activeTab }),
+    seedOrderTicket: (seed) =>
+      set({
+        activeTab: 'trade',
+        ticketDraftSeed: {
+          ...seed,
+          symbol: seed.symbol.trim().toUpperCase(),
+          seq: Date.now(),
+        },
+      }),
     toggleSound: () => {
       const next = !get().soundEnabled;
       saveSoundPreference(next);
@@ -300,6 +321,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       switch (event.type) {
         case 'SNAPSHOT':
           set({
+            initialLoaded: true,
             system: event.payload.system,
             accounts: event.payload.accounts,
             groups: event.payload.groups,
@@ -435,6 +457,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         }>('/api/copy-trade'),
       ]);
       set({
+        initialLoaded: true,
         system: sys,
         accounts: accRes.accounts,
         groups: grpRes.groups,
